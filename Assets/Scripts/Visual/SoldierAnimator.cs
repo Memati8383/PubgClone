@@ -37,6 +37,10 @@ namespace PubgClone
         private string Pick()
         {
             if (_net != null && !_net.IsAlive) return "simple death";
+
+            // Havadayken yer adimi klipi oynamaz: serbest dusus ve parasut kendi klibi.
+            if (_net != null && _net.Deploy.Value != PlayerFlight.ModeGround)
+                return _net.Deploy.Value == PlayerFlight.ModeFreefall ? "jump" : "jump";
             if (_motor.IsProne) return _motor.IsMoving ? "pron walk" : "pron idle";
             if (_motor.IsCrouching) return _motor.IsMoving ? "walk crouch" : "crouch idle";
             if (_motor.IsSprinting) return "run";

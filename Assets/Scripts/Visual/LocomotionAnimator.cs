@@ -41,6 +41,8 @@ namespace PubgClone
                 return "death from front";
             }
 
+            if (_net != null && _net.Deploy.Value != PlayerFlight.ModeGround) return "jump loop";
+
             if (_motor.IsProne) return _motor.IsMoving ? "walk crouching forward" : "idle crouching";
             if (_motor.IsCrouching) return _motor.IsMoving ? "walk crouching forward" : "idle crouching";
             if (_motor.IsSprinting) return "sprint forward";

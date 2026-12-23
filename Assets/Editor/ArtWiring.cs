@@ -308,7 +308,7 @@ namespace PubgClone.EditorTools
                 foreach (var o in AssetDatabase.LoadAllAssetsAtPath(packDir + "/soldier.glb"))
                 {
                     if (!(o is AnimationClip c) || c.name.StartsWith("__")) continue;
-                    c.wrapMode = c.name.Contains("idle") || c.name.Contains("walk") || c.name.Contains("run") || c.name.Contains("pron") || c.name.Contains("crouch") ? WrapMode.Loop : WrapMode.ClampForever;
+                    c.wrapMode = (c.name.Contains("idle") || c.name.Contains("walk") || c.name.Contains("run") || c.name.Contains("pron") || c.name.Contains("crouch") || c.name.Contains("jump")) ? WrapMode.Loop : WrapMode.ClampForever;
                     var st = sm.AddState(c.name);
                     st.motion = c;
                     added++;
