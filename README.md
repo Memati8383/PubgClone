@@ -149,7 +149,10 @@ Hepsi `Builds/Windows/PubgClone.exe -autoshot <klasor>` ile oyunun kendisi taraf
 | ![menu](docs/screenshots/01-menu.png) **1. Ana menu** — isim, mod, Oda Kur / Odaya Katil / Yerel Mac | ![plane](docs/screenshots/02-plane.png) **2. Ucak** — 190 m, ada altinda, ucus hatti 80 m/s |
 | ![freefall](docs/screenshots/03-freefall.png) **3. Serbest dusus** — 55 m/s terminal, Z/F tusuyla atlama | ![chute](docs/screenshots/04-chute.png) **4. Parasut** — 85 m'de otomatik, 6 m/s inis |
 | ![ground](docs/screenshots/05-ground.png) **5. Inis** — ada, yapilar, HUD | ![armed](docs/screenshots/06-armed.png) **6. Silahli HUD** — AR-47, KASK L2 / YELEK L2, 27/90 |
-| ![hud](docs/screenshots/07-hud.png) **7. Mac ortasi** — kalan oyuncu, zone sayaci, kill feed | |
+| ![hud](docs/screenshots/07-hud.png) **7. Mac ortasi** — kalan oyuncu, zone sayaci, kill feed | ![lobby](docs/screenshots/08-lobby.png) **8. Lobi** — katilim kodu, oda bilgisi, oda listesi |
+| ![settings](docs/screenshots/09-settings.png) **9. Ayarlar** — hassasiyet, jiroskop, kamera, FPS panosu | ![credits](docs/screenshots/10-credits.png) **10. Krediler** — model ve ses kaynak listesi |
+| ![results](docs/screenshots/11-results.png) **11. Sonuc** — sira, KILL / SURE / KALAN / TOPLAM kartlari | ![scoreboard](docs/screenshots/12-scoreboard.png) **12. Skorboard** — oyuncu, kill, can, bot etiketi |
+| ![airdrop](docs/screenshots/13-airdrop.png) **13. Airdrop** — oyuncunun yanina inen kirmizi sandik | ![zone](docs/screenshots/14-zone.png) **14. Zone disi** — kirmizi vinyet + ZONE DISI uyarisi |
 
 ## Modelleri ekleme
 
@@ -209,8 +212,9 @@ kok altinda birlestirir.
 
 ## Ekran goruntuleri (guncel)
 
-`docs/screenshots/` — oyunun kendi `-autoshot` turu (masaustu build, 1280x720):
-menu, ucak, serbest dusus, parasut, inis, silahli HUD, mac ortasi.
+`docs/screenshots/` — oyunun kendi `-autoshot` turu (masaustu build, 1600x900, 14 kare):
+01-menu, 02-plane, 03-freefall, 04-chute, 05-ground, 06-armed, 07-hud, 08-lobby,
+09-settings, 10-credits, 11-results, 12-scoreboard, 13-airdrop, 14-zone.
 
 `docs/screenshots/mobile/` — telefonda (Xiaomi 2201116TG, 2400x1080) alinan kareler:
 `menu.png` yeni PUBG tarzi ana menu (istatistik kartinda TOPLAM MAC 1 gorunuyor).

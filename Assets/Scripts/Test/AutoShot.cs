@@ -31,6 +31,33 @@ namespace PubgClone
             shot._dir = dir;
         }
 
+        private void Safe(string label, Action action)
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[AutoShot] " + label + " atlandi: " + e.Message);
+            }
+        }
+
+        private IEnumerator Shot(string name, float settle = 0.8f)
+        {
+            yield return new WaitForSecondsRealtime(settle);
+            try
+            {
+                Snap(name);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[AutoShot] " + name + " cekilemedi: " + e.Message);
+            }
+            // ScreenCapture.CaptureScreenshot writes on the next end-of-frame; give it room.
+            yield return new WaitForSecondsRealtime(1.0f);
+        }
+
         private void Snap(string name)
         {
             Directory.CreateDirectory(_dir);
@@ -108,6 +135,82 @@ namespace PubgClone
             Snap("07-hud");
 
             yield return new WaitForSeconds(1.5f);
+
+            // ---- Full screen tour: lobby, settings, credits, results, scoreboard, airdrop, zone ----
+            GameUI ui = GameUI.Instance;
+            if (ui != null)
+            {
+                Safe("pause-transitions", () => ui.AutoTransitionsPaused = true);
+
+                Safe("08-lobby", () => ui.Show(GameUI.Screen.Lobby));
+                yield return StartCoroutine(Shot("08-lobby"));
+
+                Safe("09-settings", () => ui.Show(GameUI.Screen.Settings));
+                yield return StartCoroutine(Shot("09-settings"));
+
+                Safe("10-credits", () => ui.OpenCreditsForShot());
+                yield return StartCoroutine(Shot("10-credits"));
+
+                Safe("11-results", () =>
+                {
+                    if (d != null)
+                    {
+                        d.MatchSeconds.Value = 754f;
+                        d.MatchOver.Value = true;
+                    }
+                    ui.Show(GameUI.Screen.Results);
+                });
+                yield return StartCoroutine(Shot("11-results"));
+                Safe("11-results-restore", () =>
+                {
+                    if (d != null) d.MatchOver.Value = false;
+                });
+
+                Safe("12-hud", () => ui.Show(GameUI.Screen.Hud));
+                yield return new WaitForSecondsRealtime(0.5f);
+                Safe("12-scoreboard-on", () => ui.SetScoreboardForcedForShot(true));
+                yield return StartCoroutine(Shot("12-scoreboard"));
+                Safe("12-scoreboard-off", () => ui.SetScoreboardForcedForShot(false));
+
+                Safe("13-airdrop", () =>
+                {
+                    if (d != null) d.ForceAirdropForShot();
+                });
+                yield return StartCoroutine(Shot("13-airdrop"));
+
+                Safe("14-zone", () =>
+                {
+                    ZoneController zone = ZoneController.Instance;
+                    PlayerNet lp = d != null ? d.LocalPlayer : null;
+                    if (zone == null || lp == null || lp.Motor == null) return;
+
+                    Vector3 c = zone.Center.Value;
+                    float r = zone.Radius.Value;
+                    float limit = Mathf.Max(1f, IslandGenerator.MapHalf - 10f);
+                    Vector3[] corners =
+                    {
+                        new Vector3(limit, 0f, limit),
+                        new Vector3(-limit, 0f, limit),
+                        new Vector3(limit, 0f, -limit),
+                        new Vector3(-limit, 0f, -limit)
+                    };
+                    Vector3 best = corners[0];
+                    float bestDist = -1f;
+                    for (int i = 0; i < corners.Length; i++)
+                    {
+                        float dist = Vector3.Distance(new Vector3(corners[i].x, 0f, corners[i].z), new Vector3(c.x, 0f, c.z));
+                        if (dist > bestDist) { bestDist = dist; best = corners[i]; }
+                    }
+                    float ground = IslandGenerator.Instance != null ? IslandGenerator.Instance.SampleHeight(best.x, best.z) : 0f;
+                    lp.Motor.Teleport(new Vector3(best.x, ground + 1.6f, best.z), lp.Motor.Yaw);
+                    Debug.Log("[AutoShot] zone out at " + best + " dist=" + bestDist + " radius=" + r);
+                });
+                yield return StartCoroutine(Shot("14-zone", 1.0f));
+
+                Safe("resume-transitions", () => ui.AutoTransitionsPaused = false);
+            }
+
+            yield return new WaitForSecondsRealtime(1.5f);
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #else

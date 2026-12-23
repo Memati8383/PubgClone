@@ -431,6 +431,12 @@ namespace PubgClone
             if (_camFppLabel != null) _camFppLabel.color = firstPerson ? UIBuild.Ink : UIBuild.White;
         }
 
+        /// <summary>Test hook: opens the credits overlay the same way the button does.</summary>
+        public void OpenCreditsForShot()
+        {
+            OnCreditsClicked();
+        }
+
         private void OnCreditsClicked()
         {
             if (_creditsOverlay == null) return;

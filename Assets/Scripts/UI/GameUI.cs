@@ -28,6 +28,21 @@ namespace PubgClone
 
         public Screen Current => _current;
 
+        /// <summary>Test hook: keeps the automatic screen transitions from overriding a scripted screen.</summary>
+        public bool AutoTransitionsPaused { get; set; }
+
+        /// <summary>Test hook: opens the credits overlay inside the settings screen.</summary>
+        public void OpenCreditsForShot()
+        {
+            if (_settings != null) _settings.OpenCreditsForShot();
+        }
+
+        /// <summary>Test hook: pins the HUD scoreboard visible regardless of Tab input.</summary>
+        public void SetScoreboardForcedForShot(bool on)
+        {
+            if (_hud != null) _hud.SetScoreboardForced(on);
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Boot()
         {
@@ -256,6 +271,7 @@ namespace PubgClone
 
         private void AutoTransitions()
         {
+            if (AutoTransitionsPaused) return;
             MatchDirector director = MatchDirector.Instance;
             if (director == null || !director.IsSpawned) return;
 

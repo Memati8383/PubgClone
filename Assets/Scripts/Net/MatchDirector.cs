@@ -355,6 +355,33 @@ namespace PubgClone
             AirdropPos.Value = p;
         }
 
+        /// <summary>Test hook: drops a crate ~8 m beside the local player, already on the ground.</summary>
+        public void ForceAirdropForShot()
+        {
+            if (!IsServer) return;
+            PlayerNet lp = LocalPlayer;
+            Vector3 origin = lp != null ? lp.transform.position : Vector3.zero;
+
+            Vector3 forward = lp != null && lp.Cam != null
+                ? Quaternion.Euler(0f, lp.Cam.Yaw, 0f) * Vector3.forward
+                : Vector3.forward;
+            Vector3 right = Vector3.Cross(Vector3.up, forward);
+            Vector3 dir = (right * 0.75f + forward * 1f).normalized;
+
+            Vector3 pos = origin + dir * 8f;
+            float ground = (IslandGenerator.Instance != null ? IslandGenerator.Instance.SampleHeight(pos.x, pos.z) : 0f) + 0.6f;
+            pos.y = ground;
+
+            AirdropPos.Value = pos;
+            _airdropTaken = false;
+            _airdropFalling = false;
+            AirdropActive.Value = true;
+            _airdropTimer = AirdropInterval;
+            EnsureAirdropVisual(pos);
+            if (_airdropVisual != null) _airdropVisual.transform.position = pos;
+            AirdropSpawnClientRpc(pos);
+        }
+
         private void SpawnAirdropServer()
         {
             ZoneController zone = ZoneController.Instance;

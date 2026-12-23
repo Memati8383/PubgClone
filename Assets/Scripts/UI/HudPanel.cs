@@ -69,6 +69,7 @@ namespace PubgClone
         private readonly Text[] _scoreHealth = new Text[ScoreRows];
         private readonly Text[] _scoreTag = new Text[ScoreRows];
         private bool _scoreVisible;
+        private bool _scoreForced;
 
         private bool _subscribed;
 
@@ -366,6 +367,7 @@ namespace PubgClone
             _toastOn = false;
             if (_toastRoot != null) _toastRoot.SetActive(false);
             _scoreVisible = false;
+            _scoreForced = false;
             if (_scoreRoot != null) _scoreRoot.SetActive(false);
             _frameIdx = 0;
             _frameCount = 0;
@@ -391,6 +393,7 @@ namespace PubgClone
             if (_toastRoot != null) _toastRoot.SetActive(false);
             if (_promptRoot != null) _promptRoot.SetActive(false);
             _scoreVisible = false;
+            _scoreForced = false;
             if (_scoreRoot != null) _scoreRoot.SetActive(false);
             ClearPlayerReadout();
             SetVignette(false);
@@ -519,10 +522,21 @@ namespace PubgClone
             SetVignette(outside);
         }
 
+        /// <summary>Test hook: pins the scoreboard open (or closed) without a physical Tab key.</summary>
+        public void SetScoreboardForced(bool on)
+        {
+            _scoreForced = on;
+            if (on)
+            {
+                _scoreVisible = true;
+                if (_scoreRoot != null && !_scoreRoot.activeSelf) _scoreRoot.SetActive(true);
+            }
+        }
+
         private void TickScoreboard()
         {
             Keyboard kb = Keyboard.current;
-            bool show = kb != null && kb.tabKey.isPressed;
+            bool show = _scoreForced || (kb != null && kb.tabKey.isPressed);
             if (show != _scoreVisible)
             {
                 _scoreVisible = show;
