@@ -6,9 +6,15 @@ namespace PubgClone
     /// <summary>End-of-match screen: placement, survivor/death counts and the way back to the menu.</summary>
     public class ResultsPanel : UIPanel
     {
+        private const string MatchesKey = "pubg.matches";
+        private const string KillsKey = "pubg.kills";
+        private const string BestKey = "pubg.best";
+        private const int NoBest = 99;
+
         private readonly GameUI _ui;
         private Text _subText;
         private Text _statsText;
+        private bool _saved;
 
         public ResultsPanel(GameUI ui)
         {
@@ -49,6 +55,36 @@ namespace PubgClone
         public override void OnShow()
         {
             Refresh();
+            SaveMatchStats();
+        }
+
+        public override void OnHide()
+        {
+            _saved = false;
+        }
+
+        /// <summary>Writes the match totals once per showing so a re-render never double counts.</summary>
+        private void SaveMatchStats()
+        {
+            if (_saved) return;
+            MatchDirector d = MatchDirector.Instance;
+            if (d == null || !d.IsSpawned) return;
+
+            PlayerNet lp = d.LocalPlayer;
+            bool alive = lp != null && lp.IsAlive;
+            int aliveCount = d.AliveCount.Value;
+            int placement = alive ? 1 : Mathf.Max(1, aliveCount + 1);
+            int kills = lp != null ? lp.Kills.Value : 0;
+
+            int matches = PlayerPrefs.GetInt(MatchesKey, 0) + 1;
+            int totalKills = PlayerPrefs.GetInt(KillsKey, 0) + kills;
+            int best = Mathf.Min(PlayerPrefs.GetInt(BestKey, NoBest), placement);
+
+            PlayerPrefs.SetInt(MatchesKey, matches);
+            PlayerPrefs.SetInt(KillsKey, totalKills);
+            PlayerPrefs.SetInt(BestKey, best);
+            PlayerPrefs.Save();
+            _saved = true;
         }
 
         private void Refresh()

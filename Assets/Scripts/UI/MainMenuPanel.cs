@@ -71,6 +71,7 @@ namespace PubgClone
             _beam = MakeBeamSprite();
 
             BuildBackdrop();
+            BuildHero();
             BuildLogo();
             BuildActionColumn();
             BuildIdentity();
@@ -254,6 +255,34 @@ namespace PubgClone
             rt.pivot = pivot;
             rt.anchoredPosition = Vector2.zero;
             rt.sizeDelta = size;
+        }
+
+        // ---- Centre hero block ----------------------------------------------------------
+
+        private void BuildHero()
+        {
+            Vector2 mid = new Vector2(0.5f, 0.5f);
+
+            Image body = UIBuild.Img("HeroBody", Root, new Color(0f, 0f, 0f, 0.06f));
+            UIBuild.Place(body.rectTransform, mid, mid, new Vector2(0f, -12f), new Vector2(420f, 520f));
+
+            for (int i = 0; i < 4; i++)
+            {
+                Image line = UIBuild.Img("HeroLine" + i, body.transform, new Color(1f, 1f, 1f, 0.05f));
+                float y = -150f + i * 100f;
+                UIBuild.Place(line.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                    new Vector2(0f, y), new Vector2(360f, 2f));
+            }
+
+            Text deploy = UIBuild.Label("HeroDeploy", Root, "D E P L O Y", 14, new Color(Accent.r, Accent.g, Accent.b, 0.5f),
+                TextAnchor.MiddleCenter, FontStyle.Bold);
+            deploy.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIBuild.Place(deploy.rectTransform, mid, mid, new Vector2(0f, 286f), new Vector2(420f, 22f));
+
+            Text tagline = UIBuild.Label("HeroTagline", Root, "20 OYUNCU · 1 KM ADA · TEK KAZANAN", 12,
+                new Color(1f, 1f, 1f, 0.35f), TextAnchor.MiddleCenter);
+            tagline.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIBuild.Place(tagline.rectTransform, mid, mid, new Vector2(0f, -306f), new Vector2(420f, 20f));
         }
 
         // ---- Logo block -----------------------------------------------------------------

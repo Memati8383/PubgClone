@@ -165,7 +165,7 @@ PlayerSettings:
   preloadedAssets:
   - {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   - {fileID: 11400000, guid: 3cae4f5584b90af4392190825ff4b163, type: 2}
-  - {fileID: 11400000, guid: 4253e2c10549f7d4aa57322d640c82e1, type: 2}
+  - {fileID: 11400000, guid: c9d1f15c8c699a244b703954b1f72e9d, type: 2}
   metroInputSource: 0
   wsaTransparentSwapchain: 0
   xboxOneDisableKinectGpuReservation: 1
@@ -185,7 +185,7 @@ PlayerSettings:
   androidMaxAspectRatio: 2.4
   androidMinAspectRatio: 1
   applicationIdentifier:
-    Android: com.UnityTechnologies.URPBlank
+    Android: com.DefaultCompany.PubgClone
     Standalone: com.Unity-Technologies.URP-Blank
     iPhone: com.Unity-Technologies.URP-Blank
   buildNumber:
