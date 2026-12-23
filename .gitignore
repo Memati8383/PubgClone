@@ -42,3 +42,7 @@ crashlytics-build.properties
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Unity mobile build leftovers
+.utmp/
+.ai-game-dev/
