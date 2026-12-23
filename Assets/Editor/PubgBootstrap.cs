@@ -18,6 +18,20 @@ namespace PubgClone.EditorTools
         private const string PlayerPrefabPath = "Assets/Prefabs/Player.prefab";
         private const string ScenePath = "Assets/Scenes/Match.unity";
 
+        [MenuItem("PubgClone/Build Android")]
+        public static void BuildAndroid()
+        {
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = "Builds/PubgClone.apk",
+                target = BuildTarget.Android,
+                options = BuildOptions.None
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            Debug.Log("[PubgBootstrap] android build: " + report.summary.result + " " + report.summary.totalSize);
+        }
+
         [MenuItem("PubgClone/Bootstrap Project")]
         public static void Run()
         {
