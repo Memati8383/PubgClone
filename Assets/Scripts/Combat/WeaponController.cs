@@ -65,7 +65,8 @@ namespace PubgClone
             }
         }
 
-        private bool IsLocalPlayer() => _player != null && _player.IsSpawned && _player.IsOwner;
+        // Bots are host-owned as well, so IsOwner alone would let the local input drive them.
+        private bool IsLocalPlayer() => _player != null && _player.IsSpawned && _player.IsOwner && !_player.IsBot.Value;
 
         private void RefreshVisual()
         {

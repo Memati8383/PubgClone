@@ -23,8 +23,7 @@ namespace PubgClone
 
         private void Update()
         {
-            if (_net == null || !_net.IsOwner) return;
-            if (_net.IsBot.Value) return;
+            if (_net == null || !_net.IsOwner || _net.IsBot.Value) return;
 
             InputHub.Poll();
 

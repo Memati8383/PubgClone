@@ -60,7 +60,9 @@ namespace PubgClone
             }
             MatchDirector.Instance?.RegisterPlayer(this);
 
-            if (IsLocalOwner)
+            // Bots are spawned by the host, so IsOwner is true for them too — only a real
+            // client-owned body may claim the local player slot.
+            if (IsLocalOwner && !IsBot.Value)
             {
                 if (Cam != null && Cam.Cam == null)
                 {

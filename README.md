@@ -84,3 +84,19 @@ olustur, alanlari doldur — kod degismez.
 - Zone: 5 faz, 300/150/70/32/8 m, hasar 0.6 → 10 sn
 - Loot: 400+ nokta, deterministik (seed), server "alindi" seti tutar
 - Netcode: server-yetkili can/zirh, client-simule mermi, owner-yetkili hareket
+
+## Otomatik test
+
+`Assets/Scripts/Test/AutoTestDriver.cs` — 81 kontrol, tek kosuda ~70 sn.
+Editor menusu: **PubgClone/Auto Test** ya da:
+
+```
+npx unity-mcp-cli exec 'PubgClone.EditorTools.AutoTest.Run(); "started"'
+```
+
+Sonuc: `Logs/autotest.txt` (PASS/FAIL satirlari + toplam). Test gercek maci oynar:
+hareket, kamera, envanter, balistik, zirh, zone, botlar, UI, mac sonu.
+
+Kapsanan basliklar: A mac kurulumu (11) · B dunya (11) · C hareket (8) ·
+D kamera (5) · E envanter/loot (13) · F savas (8) · G zone (9) · H botlar (5) ·
+I UI (7) · J mac sonu (4).

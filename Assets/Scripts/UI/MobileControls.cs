@@ -71,6 +71,17 @@ namespace PubgClone
             MakeTap(root, "SwitchButton", "SILAH", SwitchWeapon,
                 UIBuild.Place(UIBuild.Node("SwitchButton", root), br, br, new Vector2(colA, row3), btn), UIBuild.ButtonBg, UIBuild.White);
 
+            // Left cluster: stance and lean, above the stick so the thumb can reach both.
+            Vector2 bl = new Vector2(0f, 0f);
+            MakeHold(root, "CrouchButton", "COMEL", 3,
+                UIBuild.Place(UIBuild.Node("CrouchButton", root), bl, bl, new Vector2(70f, 320f), btn), UIBuild.ButtonBg, UIBuild.White);
+            MakeTap(root, "ProneButton", "YAT", () => InputHub.Press(8),
+                UIBuild.Place(UIBuild.Node("ProneButton", root), bl, bl, new Vector2(196f, 320f), btn), UIBuild.ButtonBg, UIBuild.White);
+            MakeHold(root, "LeanLeftButton", "SOL", 9,
+                UIBuild.Place(UIBuild.Node("LeanLeftButton", root), bl, bl, new Vector2(70f, 446f), btn), UIBuild.ButtonBg, UIBuild.White);
+            MakeHold(root, "LeanRightButton", "SAG", 10,
+                UIBuild.Place(UIBuild.Node("LeanRightButton", root), bl, bl, new Vector2(196f, 446f), btn), UIBuild.ButtonBg, UIBuild.White);
+
             // Top layer: fire button, then the stick above everything.
             Vector2 fireSize = new Vector2(FireSize, FireSize);
             MakeHold(root, "FireButton", "ATES", 0,

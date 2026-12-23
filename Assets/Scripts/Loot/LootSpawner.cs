@@ -170,7 +170,7 @@ namespace PubgClone
 
         private void Update()
         {
-            if (_net == null || !_net.IsOwner || !_net.IsAlive) return;
+            if (_net == null || !_net.IsOwner || _net.IsBot.Value || !_net.IsAlive) return;
 
             _nearest = FindNearest();
             HudSignals.SetPrompt(_nearest != null ? "E / F: " + _nearest.Label : null);

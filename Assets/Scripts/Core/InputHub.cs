@@ -17,7 +17,6 @@ namespace PubgClone
         public static bool AdsHeld;
         public static bool SprintHeld;
         public static bool CrouchHeld;
-        public static bool ProneHeld;
         public static bool LeanLeftHeld;
         public static bool LeanRightHeld;
 
@@ -28,6 +27,7 @@ namespace PubgClone
         public static bool SwitchViewPressed;
         public static bool HealPressed;
         public static bool DropPressed;
+        public static bool PronePressed;
 
         public static float Sensitivity = 1f;
         public static bool GyroEnabled;
@@ -35,8 +35,11 @@ namespace PubgClone
         // Virtual stick and button state written by the HUD; cleared every poll.
         private static Vector2 _stick;
         private static Vector2 _lookDelta;
-        private static readonly bool[] _held = new bool[8];
-        private static readonly bool[] _pressed = new bool[8];
+        // 0 Fire, 1 Ads, 2 Sprint, 3 Crouch, 4 Jump, 5 Reload, 6 Interact, 7 SwitchView,
+        // 8 Prone (tap), 9 LeanLeft, 10 LeanRight
+        private const int ActionCount = 12;
+        private static readonly bool[] _held = new bool[ActionCount];
+        private static readonly bool[] _pressed = new bool[ActionCount];
 
         public static void SetStick(Vector2 value) => _stick = value;
 
@@ -50,8 +53,8 @@ namespace PubgClone
         {
             Move = Vector2.zero;
             Look = Vector2.zero;
-            FireHeld = AdsHeld = SprintHeld = CrouchHeld = ProneHeld = LeanLeftHeld = LeanRightHeld = false;
-            FirePressed = JumpPressed = ReloadPressed = InteractPressed = SwitchViewPressed = HealPressed = DropPressed = false;
+            FireHeld = AdsHeld = SprintHeld = CrouchHeld = LeanLeftHeld = LeanRightHeld = false;
+            FirePressed = JumpPressed = ReloadPressed = InteractPressed = SwitchViewPressed = HealPressed = DropPressed = PronePressed = false;
             _stick = Vector2.zero;
             for (int i = 0; i < _held.Length; i++) { _held[i] = false; _pressed[i] = false; }
         }
@@ -64,8 +67,8 @@ namespace PubgClone
 
             bool fireHeld = _held[0], adsHeld = _held[1], sprintHeld = _held[2], crouchHeld = _held[3];
             bool jumpPressed = _pressed[4], reloadPressed = _pressed[5], interactPressed = _pressed[6];
-            bool viewPressed = _pressed[7];
-            bool proneHeld = false, leanLeft = false, leanRight = false;
+            bool viewPressed = _pressed[7], pronePressed = _pressed[8];
+            bool leanLeft = _held[9], leanRight = _held[10];
             bool firePressed = false, healPressed = false, dropPressed = false;
 
             var kb = Keyboard.current;
@@ -84,7 +87,7 @@ namespace PubgClone
                 if (kb.gKey.wasPressedThisFrame) dropPressed = true;
                 sprintHeld |= kb.leftShiftKey.isPressed;
                 crouchHeld |= kb.cKey.isPressed;
-                proneHeld |= kb.zKey.isPressed;
+                if (kb.zKey.wasPressedThisFrame) pronePressed = true;
                 leanLeft |= kb.qKey.isPressed;
                 leanRight |= kb.eKey.isPressed;
             }
@@ -109,7 +112,6 @@ namespace PubgClone
             AdsHeld = adsHeld;
             SprintHeld = sprintHeld;
             CrouchHeld = crouchHeld;
-            ProneHeld = proneHeld;
             LeanLeftHeld = leanLeft;
             LeanRightHeld = leanRight;
 
@@ -120,6 +122,7 @@ namespace PubgClone
             SwitchViewPressed = viewPressed;
             HealPressed = healPressed;
             DropPressed = dropPressed;
+            PronePressed = pronePressed;
 
             for (int i = 0; i < _pressed.Length; i++) _pressed[i] = false;
         }

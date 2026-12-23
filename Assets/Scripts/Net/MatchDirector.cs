@@ -137,10 +137,12 @@ namespace PubgClone
                 Vector3 pos = NextSpawnPoint();
                 var go = Instantiate(PlayerPrefab, pos, Quaternion.identity);
                 var no = go.GetComponent<NetworkObject>();
-                no.Spawn(true);
                 var pnet = go.GetComponent<PlayerNet>();
+                // Set before Spawn: server-spawned objects are owned by the host, so a bot that
+                // spawned unmarked would register itself as the local player on OnNetworkSpawn.
                 pnet.IsBot.Value = true;
                 pnet.TeamId.Value = teamSize > 1 ? 100 + (i / teamSize) * teamSize + 1 : 0;
+                no.Spawn(true);
                 var brain = go.GetComponent<BotBrain>();
                 if (brain != null) brain.InitServer(pnet);
                 RegisterPlayer(pnet);

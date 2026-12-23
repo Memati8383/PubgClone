@@ -24,6 +24,8 @@ namespace PubgClone
         private PlayerNet _enemy;
         private float _thinkTimer;
         private float _strafePhase;
+        private float _airTime;
+        private bool _recovered;
 
         public void InitServer(PlayerNet net)
         {
@@ -54,6 +56,23 @@ namespace PubgClone
             {
                 _motor.TickBot(Vector2.zero, false, dt);
                 return;
+            }
+
+            // Emniyet supabi: bot haritanin disina itildiyse veya bir geometriye sikistysa
+            // sonsuza kadar dusmesin, zemine geri oturt.
+            _airTime = _motor.IsGrounded ? 0f : _airTime + dt;
+            if (_airTime > 4f && !_recovered)
+            {
+                _recovered = true;
+                var island = IslandGenerator.Instance;
+                float half = IslandGenerator.MapHalf - 20f;
+                Vector3 p = transform.position;
+                p.x = Mathf.Clamp(p.x, -half, half);
+                p.z = Mathf.Clamp(p.z, -half, half);
+                p.y = (island != null ? island.SampleHeight(p.x, p.z) : 0f) + 1.6f;
+                _motor.Teleport(p, _motor.Yaw);
+                _airTime = 0f;
+                _recovered = false;
             }
 
             _thinkTimer -= dt;

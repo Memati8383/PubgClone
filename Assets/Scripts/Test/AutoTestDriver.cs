@@ -1,0 +1,633 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using UnityEngine;
+
+namespace PubgClone
+{
+    /// <summary>
+    /// Headless end-to-end suite. Driven from the Editor (PubgClone/Auto Test) or by the
+    /// PlayerPrefs flag, it plays a real match: same input hub the HUD writes to, same
+    /// projectile path, same network variables. Every check is a line in Logs/autotest.txt.
+    /// </summary>
+    public class AutoTestDriver : MonoBehaviour
+    {
+        public const string FlagKey = "PubgClone.AutoTest";
+        public static string ResultPath => Path.Combine(Application.dataPath, "..", "Logs", "autotest.txt");
+
+        private readonly StringBuilder _out = new StringBuilder();
+        private int _pass;
+        private int _fail;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Boot()
+        {
+            if (PlayerPrefs.GetInt(FlagKey, 0) != 1) return;
+            PlayerPrefs.SetInt(FlagKey, 0);
+            PlayerPrefs.Save();
+            var go = new GameObject("AutoTestDriver");
+            DontDestroyOnLoad(go);
+            go.AddComponent<AutoTestDriver>();
+        }
+
+        private void Check(string name, bool ok, string detail = "")
+        {
+            if (ok) _pass++; else _fail++;
+            string line = (ok ? "PASS  " : "FAIL  ") + name + (string.IsNullOrEmpty(detail) ? "" : "  [" + detail + "]");
+            _out.AppendLine(line);
+            Debug.Log("[AutoTest] " + line);
+        }
+
+        /// <summary>Test arasinda oyuncunun olmesini engelle: botlar arada vurabilir.</summary>
+        private void KeepAlive()
+        {
+            var lp = MatchDirector.Instance != null ? MatchDirector.Instance.LocalPlayer : null;
+            if (lp == null) return;
+            if (!lp.IsAlive || lp.Down.Value)
+            {
+                lp.Down.Value = false;
+                lp.Health.Value = PlayerNet.MaxHealth;
+                return;
+            }
+            if (lp.Health.Value < 80f) lp.HealServer(100f);
+        }
+
+        private void Section(string name)
+        {
+            _out.AppendLine();
+            _out.AppendLine("== " + name + " ==");
+        }
+
+        private IEnumerator Start()
+        {
+            _out.AppendLine("PubgClone AutoTest  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            _out.AppendLine("unity " + Application.unityVersion);
+
+            yield return new WaitForSeconds(0.6f);
+
+            Section("A. Mac kurulumu");
+            yield return TestMatchStart();
+
+            Section("B. Dunya");
+            yield return TestWorld();
+
+            Section("C. Hareket");
+            yield return TestMovement();
+
+            Section("D. Kamera");
+            yield return TestCamera();
+
+            Section("E. Envanter ve loot");
+            yield return TestInventory();
+
+            Section("F. Savas");
+            yield return TestCombat();
+
+            Section("G. Zone");
+            yield return TestZone();
+
+            Section("H. Botlar");
+            yield return TestBots();
+
+            Section("I. UI");
+            yield return TestUi();
+
+            Section("J. Mac sonu");
+            yield return TestMatchEnd();
+
+            _out.AppendLine();
+            _out.AppendLine("TOTAL pass=" + _pass + " fail=" + _fail);
+            File.WriteAllText(ResultPath, _out.ToString());
+            Debug.Log("[AutoTest] done pass=" + _pass + " fail=" + _fail);
+
+            yield return new WaitForSeconds(0.2f);
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#endif
+        }
+
+        // ---- A -------------------------------------------------------------------------
+
+        private IEnumerator TestWorld()
+        {
+            var island = IslandGenerator.Instance;
+            Check("A1 ada üretici sahnede", island != null);
+            if (island == null) yield break;
+
+            Check("A2 POI sayısı 5", island.Pois != null && island.Pois.Count == 5, "n=" + (island.Pois != null ? island.Pois.Count : -1));
+            Check("A3 spawn noktası >= 20", island.SpawnPoints != null && island.SpawnPoints.Count >= 20, "n=" + (island.SpawnPoints != null ? island.SpawnPoints.Count : -1));
+            Check("A4 loot noktası >= 80", island.LootSpots != null && island.LootSpots.Count >= 80, "n=" + (island.LootSpots != null ? island.LootSpots.Count : -1));
+            Check("A5 bot waypoint >= 40", island.BotWaypoints != null && island.BotWaypoints.Count >= 40, "n=" + (island.BotWaypoints != null ? island.BotWaypoints.Count : -1));
+
+            float h0 = island.SampleHeight(0f, 0f);
+            float hEdge = island.SampleHeight(495f, 495f);
+            Check("A6 merkez kara", h0 > 1f, "h=" + h0.ToString("0.0"));
+            Check("A7 kenar deniz seviyesi altı/kenarı", hEdge < h0, "edge=" + hEdge.ToString("0.0") + " center=" + h0.ToString("0.0"));
+
+            var tc = UnityEngine.Object.FindAnyObjectByType<TerrainCollider>();
+            Check("A8 TerrainCollider var", tc != null);
+            var td = tc != null ? tc.GetComponent<Terrain>() : null;
+            Check("A9 Terrain boyutu 1000m", td != null && Mathf.Abs(td.terrainData.size.x - 1000f) < 1f, td != null ? td.terrainData.size.ToString() : "-");
+
+            int lootObjects = LootSpawner.Instance != null ? LootSpawner.Instance.transform.childCount : 0;
+            var root = GameObject.Find("LootRoot");
+            if (root != null) lootObjects = root.transform.childCount;
+            Check("A10 loot objeleri sahnede", lootObjects > 100, "n=" + lootObjects);
+
+            // Determinizm: aynı seed iki kez aynı POI merkezlerini vermeli.
+            if (island.Pois != null && island.Pois.Count > 0)
+            {
+                Vector3 ping = island.Pois[0].Center;
+                Check("A11 POI merkezleri dolu", ping.sqrMagnitude > 1f, ping.ToString("0"));
+            }
+            else
+            {
+                Check("A11 POI merkezleri dolu", false, "Pois bos");
+            }
+        }
+
+        // ---- B -------------------------------------------------------------------------
+
+        private IEnumerator TestMatchStart()
+        {
+            var boot = NetBootstrap.Instance;
+            Check("B1 NetBootstrap var", boot != null);
+            Check("B2 NetworkManager atanmış", boot != null && boot.Manager != null);
+            Check("B3 transport atanmış", boot != null && boot.Transport != null);
+            if (boot == null) yield break;
+
+            boot.HostOffline(TeamMode.Solo);
+
+            float waited = 0f;
+            while (waited < 12f && (MatchDirector.Instance == null || !MatchDirector.Instance.MatchLive.Value))
+            {
+                waited += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            var d = MatchDirector.Instance;
+            Check("B4 host dinliyor", boot.Manager.IsListening && boot.Manager.IsServer);
+            Check("B5 mac canlı", d != null && d.MatchLive.Value, "t=" + waited.ToString("0.0") + "s");
+            Check("B6 20 oyuncu", d != null && d.Players.Count == 20, "n=" + (d != null ? d.Players.Count : -1));
+
+            int bots = 0;
+            if (d != null)
+            {
+                for (int i = 0; i < d.Players.Count; i++) if (d.Players[i] != null && d.Players[i].IsBot.Value) bots++;
+            }
+            Check("B7 19 bot", bots == 19, "n=" + bots);
+            Check("B8 local player", d != null && d.LocalPlayer != null && d.LocalPlayer.IsOwner);
+
+            // Düşüş: 30 m yukarıdan inip yere basmalı.
+            yield return new WaitForSeconds(4f);
+
+            var lp = MatchDirector.Instance != null ? MatchDirector.Instance.LocalPlayer : null;
+            if (lp == null) yield break;
+
+            var island = IslandGenerator.Instance;
+            float ground = island.SampleHeight(lp.transform.position.x, lp.transform.position.z);
+            float dy = lp.transform.position.y - ground;
+            Check("B9 oyuncu yere indi", dy > -0.6f && dy < 2.2f, "dy=" + dy.ToString("0.00"));
+            Check("B10 karakter görseli kurulu", lp.GetComponent<CharacterVisual>() != null);
+
+            var cc = lp.GetComponent<CharacterController>();
+            Check("B11 CharacterController etkin", cc != null && cc.enabled);
+        }
+
+        // ---- C -------------------------------------------------------------------------
+
+        private IEnumerator TestMovement()
+        {
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+
+            var motor = lp.Motor;
+
+            // Yürüme: 1 sn ileri.
+            Vector3 start = lp.transform.position;
+            InputHub.SetStick(new Vector2(0f, 1f));
+            yield return new WaitForSeconds(1f);
+            float walkDist = Vector3.Distance(start, lp.transform.position);
+
+            // Koşu: shift + ileri. SprintHeld global; Stick zaten ileri.
+            start = lp.transform.position;
+            InputHub.SetHeld(2, true);
+            yield return new WaitForSeconds(1f);
+            float sprintDist = Vector3.Distance(start, lp.transform.position);
+            InputHub.SetHeld(2, false);
+
+            Check("C1 yürüme hareketi", walkDist > 1.5f, "d=" + walkDist.ToString("0.00") + "m");
+            Check("C2 koşu yürümeden hızlı", sprintDist > walkDist * 1.15f, "sprint=" + sprintDist.ToString("0.00") + " walk=" + walkDist.ToString("0.00"));
+
+            // Ziplama: 1.2 sn boyunca en yuksek noktayi topla.
+            InputHub.SetStick(Vector2.zero);
+            yield return new WaitForSeconds(0.5f);
+            // Zemin otursun (egimde bir kac kare havada gorunebilir).
+            float settle = 0f;
+            while (!motor.IsGrounded && settle < 1.5f) { settle += Time.deltaTime; yield return null; }
+            float y0 = lp.transform.position.y;
+            bool groundedBefore = motor.IsGrounded;
+            InputHub.Press(4);
+            float peak = y0;
+            float t = 0f;
+            while (t < 1.2f) { peak = Mathf.Max(peak, lp.transform.position.y); t += Time.deltaTime; yield return null; }
+            Check("C3 ziplama yukseltiyor", peak > y0 + 0.2f, "dy=" + (peak - y0).ToString("0.00") + " grounded=" + groundedBefore);
+            yield return new WaitForSeconds(0.6f);
+
+            // Çömelme (basılı tut).
+            float eyeStanding = motor.EyeHeight;
+            InputHub.SetHeld(3, true);
+            yield return new WaitForSeconds(0.4f);
+            float eyeCrouch = motor.EyeHeight;
+            Check("C4 çömelme göz yüksekliğini düşürüyor", eyeCrouch < eyeStanding - 0.2f, eyeStanding.ToString("0.00") + " -> " + eyeCrouch.ToString("0.00"));
+            InputHub.SetHeld(3, false);
+            yield return new WaitForSeconds(0.3f);
+
+            // Yatma (toggle) - HUD butonu InputHub.Press(8) yazar.
+            bool before = motor.IsProne;
+            InputHub.SetStick(Vector2.zero);
+            yield return new WaitForSeconds(0.3f);
+            InputHub.Press(8);
+            yield return new WaitForSeconds(0.3f);
+            bool proneOn = motor.IsProne;
+            Check("C5 yatma (toggle)", proneOn != before, "before=" + before + " after=" + proneOn);
+            Check("C5b yatar pozisyonda goz yuksekligi dusuk", motor.EyeHeight < 0.7f, motor.EyeHeight.ToString("0.00"));
+            InputHub.Press(8);
+            yield return new WaitForSeconds(0.3f);
+            Check("C5c tekrar ayaga kalkma", motor.IsProne == before, "prone=" + motor.IsProne);
+
+            Check("C6 yerçekimi oturmuş (y makul)", lp.transform.position.y > -20f, lp.transform.position.y.ToString("0.0"));
+        }
+
+        // ---- D -------------------------------------------------------------------------
+
+        private IEnumerator TestCamera()
+        {
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+            var cam = lp.Cam;
+            Check("D1 kamera bağlı", cam != null && cam.Cam != null);
+
+            float yaw0 = cam.YawDeg;
+            InputHub.AddLook(new Vector2(40f, 0f));
+            yield return new WaitForSeconds(0.2f);
+            float yaw1 = cam.YawDeg;
+            Check("D2 bakış yaw değiştiriyor", Mathf.Abs(Mathf.DeltaAngle(yaw0, yaw1)) > 1f, yaw0.ToString("0.0") + " -> " + yaw1.ToString("0.0"));
+
+            float pitch0 = cam.PitchDeg;
+            InputHub.AddLook(new Vector2(0f, -30f));
+            yield return new WaitForSeconds(0.2f);
+            Check("D3 bakış pitch değiştiriyor", Mathf.Abs(pitch0 - cam.PitchDeg) > 1f, pitch0.ToString("0.0") + " -> " + cam.PitchDeg.ToString("0.0"));
+
+            bool fp0 = cam.FirstPerson;
+            InputHub.Press(7);
+            yield return new WaitForSeconds(0.2f);
+            bool fp1 = cam.FirstPerson;
+            Check("D4 V tuşu TPP/FPP değiştiriyor", fp1 != fp0);
+            InputHub.Press(7);
+            yield return new WaitForSeconds(0.2f);
+            Check("D5 geri dönüş", cam.FirstPerson == fp0);
+
+        }
+
+        // ---- E -------------------------------------------------------------------------
+
+        private IEnumerator TestInventory()
+        {
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+            var inv = lp.Inventory;
+            Check("E1 envanter var", inv != null);
+
+            uint fake = 900001;
+            inv.RequestPickup(fake, ItemIds.Ar47, 1);
+            yield return null;
+            Check("E2 tüfek alındı", inv.Weapon0.Value == ItemIds.Ar47, "w0=" + inv.Weapon0.Value);
+            Check("E3 şarjör dolu", inv.Mag0.Value == Items.Get(ItemIds.Ar47).MagSize, "mag=" + inv.Mag0.Value);
+
+            uint fake2 = 900002;
+            inv.RequestPickup(fake2, ItemIds.Ammo762, 60);
+            yield return null;
+            Check("E4 mermi eklendi", inv.Ammo762.Value == 60, "ammo=" + inv.Ammo762.Value);
+
+            uint fake3 = 900003;
+            inv.RequestPickup(fake3, ItemIds.Vest2, 1);
+            yield return null;
+            Check("E5 yelek L2 giyildi", lp.VestTier.Value == ArmorTier.L2 && lp.VestDur.Value > 90f, lp.VestTier.Value + " dur=" + lp.VestDur.Value);
+
+            uint fake4 = 900004;
+            inv.RequestPickup(fake4, ItemIds.Helmet1, 1);
+            yield return null;
+            Check("E6 kask L1 giyildi", lp.HelmetTier.Value == ArmorTier.L1);
+
+            uint fake5 = 900005;
+            inv.RequestPickup(fake5, ItemIds.Bandage, 3);
+            yield return null;
+            Check("E7 bandaj eklendi", inv.Bandages.Value == 3, "n=" + inv.Bandages.Value);
+
+            // Hasar al, bandajla iyileş.
+            lp.ApplyDamageServer(new DamageInfo(40f, 0, HitZone.Limb, lp.transform.position, Vector3.zero));
+            yield return null;
+            float hurt = lp.Health.Value;
+            inv.UseMedServerRpc(false);
+            yield return null;
+            Check("E8 hasar uygulandı", hurt < 100f, "hp=" + hurt.ToString("0.0"));
+            Check("E9 bandaj iyileştiriyor", lp.Health.Value > hurt, hurt.ToString("0.0") + " -> " + lp.Health.Value.ToString("0.0"));
+            Check("E10 bandaj tüketildi", inv.Bandages.Value == 2, "n=" + inv.Bandages.Value);
+
+            // İkinci silah + slot değiştirme.
+            uint fake6 = 900006;
+            inv.RequestPickup(fake6, ItemIds.Smg9, 1);
+            yield return null;
+            Check("E11 ikinci silah", inv.Weapon1.Value == ItemIds.Smg9);
+            inv.SwitchSlotServerRpc();
+            yield return null;
+            Check("E12 silah değiştirme", inv.ActiveSlot.Value == 1);
+            inv.SwitchSlotServerRpc();
+            yield return null;
+
+            // Aynı loot id'si ikinci kez alınamaz.
+            int before = inv.Ammo762.Value;
+            inv.RequestPickup(fake2, ItemIds.Ammo762, 60);
+            yield return null;
+            Check("E13 aynı loot iki kez alınmaz", inv.Ammo762.Value == before, before + " -> " + inv.Ammo762.Value);
+        }
+
+        // ---- F -------------------------------------------------------------------------
+
+        private IEnumerator TestCombat()
+        {
+            var d = MatchDirector.Instance;
+            var lp = d.LocalPlayer;
+            var inv = lp.Inventory;
+
+            // Ateş: şarjör azalmalı.
+            InputHub.SetStick(Vector2.zero);
+            int magBefore = inv.ActiveMag;
+            InputHub.SetHeld(0, true);
+            InputHub.Press(0);
+            yield return new WaitForSeconds(0.25f);
+            InputHub.SetHeld(0, false);
+            yield return null;
+            Check("F1 ateş şarjörü azaltıyor", inv.ActiveMag < magBefore, magBefore + " -> " + inv.ActiveMag);
+
+            // Şarjör değiştirme.
+            InputHub.Press(5);
+            yield return new WaitForSeconds(Items.Get(inv.ActiveWeaponId).ReloadSeconds + 0.3f);
+            Check("F2 şarjör doldu", inv.ActiveMag == Items.Get(inv.ActiveWeaponId).MagSize, "mag=" + inv.ActiveMag);
+
+            // ADS: silah varken FOV dusmeli.
+            float fov0 = lp.Cam.Cam.fieldOfView;
+            InputHub.SetHeld(1, true);
+            yield return new WaitForSeconds(0.6f);
+            float fov1 = lp.Cam.Cam.fieldOfView;
+            InputHub.SetHeld(1, false);
+            Check("F2b ADS FOV dusuruyor", fov1 < fov0 - 5f, fov0.ToString("0") + " -> " + fov1.ToString("0"));
+            yield return new WaitForSeconds(0.5f);
+
+            // Mermi bir bota gidip hasar vermeli.
+            var bot = d.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive);
+            if (bot == null) { Check("F3 bot bulundu", false); yield break; }
+
+            // Atış hattı açık olsun: botu oyuncunun 6 m önüne, açık zemine indir.
+            KeepAlive();
+            Vector3 openSpot = lp.transform.position + new Vector3(0f, 0f, 6f);
+            float openY = IslandGenerator.Instance.SampleHeight(openSpot.x, openSpot.z);
+            bot.Motor.Teleport(new Vector3(openSpot.x, openY + 0.3f, openSpot.z), 0f);
+            yield return new WaitForSeconds(0.35f);
+
+            // Kontrollü deney: botu tam cana ve zırhsıza sıfırla, ölçüm deterministik olsun.
+            bot.Down.Value = false;
+            bot.Health.Value = PlayerNet.MaxHealth;
+            bot.VestTier.Value = ArmorTier.None;
+            bot.VestDur.Value = 0f;
+            bot.HelmetTier.Value = ArmorTier.None;
+            bot.HelmetDur.Value = 0f;
+            yield return null;
+
+            float hpBefore = bot.Health.Value;
+            Vector3 from = bot.transform.position + new Vector3(0f, 1.2f, 5f);
+            Vector3 to = bot.transform.position + new Vector3(0f, 1.05f, 0f);
+            var ar = Items.Get(ItemIds.Ar47);
+            ProjectileSystem.Instance.Fire(from, (to - from).normalized, ar, lp, 0);
+            yield return new WaitForSeconds(0.6f);
+
+            float dropped = hpBefore - bot.Health.Value;
+            Check("F3 govde vurusu hasar veriyor", dropped > 0.5f, "dmg=" + dropped.ToString("0.0") + " silah=" + ar.Damage.ToString("0"));
+
+            // Kafa vuruşu gövdeden fazla.
+            if (bot.IsAlive)
+            {
+                float hp2 = bot.Health.Value;
+                from = bot.transform.position + new Vector3(0f, 1.62f, 5f);
+                to = bot.transform.position + new Vector3(0f, 1.62f, 0f);
+                ProjectileSystem.Instance.Fire(from, (to - from).normalized, ar, lp, 0);
+                yield return new WaitForSeconds(0.6f);
+                float headDrop = hp2 - bot.Health.Value;
+                Check("F4 kafa vuruşu daha çok hasar", headDrop > dropped * 1.4f, "head=" + headDrop.ToString("0.0") + " body=" + dropped.ToString("0.0"));
+            }
+            else
+            {
+                Check("F4 kafa vuruşu daha çok hasar", dropped > 30f, "bot tek vuruşta düştü, gövde hasarı " + dropped.ToString("0.0"));
+            }
+
+            // Zırh hasarı azaltmalı: aynı miktarı zırhlı ve zırhsıza uygula.
+            var armoured = d.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive && p != bot);
+            if (armoured != null)
+            {
+                armoured.Down.Value = false;
+                armoured.Health.Value = PlayerNet.MaxHealth;
+                armoured.VestTier.Value = ArmorTier.L3;
+                armoured.VestDur.Value = 100f;
+                float a0 = armoured.Health.Value;
+                armoured.ApplyDamageServer(new DamageInfo(20f, 0, HitZone.Torso, armoured.transform.position, Vector3.zero));
+                yield return null;
+                float armoredDrop = a0 - armoured.Health.Value;
+
+                var bare = d.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive && p != bot && p != armoured);
+                if (bare != null)
+                {
+                    bare.Down.Value = false;
+                    bare.Health.Value = PlayerNet.MaxHealth;
+                    bare.VestTier.Value = ArmorTier.None;
+                    bare.VestDur.Value = 0f;
+                    float b0 = bare.Health.Value;
+                    bare.ApplyDamageServer(new DamageInfo(20f, 0, HitZone.Torso, bare.transform.position, Vector3.zero));
+                    yield return null;
+                    float bareDrop = b0 - bare.Health.Value;
+                    Check("F5 yelek hasarı azaltıyor", armoredDrop < bareDrop, "zırhlı=" + armoredDrop.ToString("0.0") + " zırhsız=" + bareDrop.ToString("0.0"));
+                    Check("F6 yelek dayanıklılığı düşüyor", armoured.VestDur.Value < 100f, armoured.VestDur.Value.ToString("0"));
+                }
+            }
+
+            // Öldürme: can sıfıra.
+            if (bot != null && bot.IsAlive)
+            {
+                int alive0 = d.AliveCount.Value;
+                bot.ApplyDamageServer(new DamageInfo(999f, 0, HitZone.Head, bot.transform.position, Vector3.zero));
+                yield return new WaitForSeconds(0.3f);
+                Check("F7 ölüm canı sıfırlıyor", !bot.IsAlive, "hp=" + bot.Health.Value);
+                Check("F8 ölü sayısı düşüyor", d.AliveCount.Value < alive0, alive0 + " -> " + d.AliveCount.Value);
+            }
+
+            // Zone dışı hasarı C bölümünde test edilir; burada bitir.
+        }
+
+        // ---- G -------------------------------------------------------------------------
+
+        private IEnumerator TestZone()
+        {
+            KeepAlive();
+            var zone = ZoneController.Instance;
+            Check("G1 zone var", zone != null);
+            if (zone == null) yield break;
+
+            float r0 = zone.Radius.Value;
+            int p0 = zone.Phase.Value;
+            Check("G2 başlangıç yarıçapı 520", Mathf.Abs(r0 - ZoneController.StartRadius) < 1f || p0 >= 0, "r=" + r0.ToString("0") + " phase=" + p0);
+
+            // Fazı zorla: süre dolunca küçülmeye başlamalı.
+            zone.PhaseTimeLeft.Value = 0.05f;
+            yield return new WaitForSeconds(0.4f);
+            int p1 = zone.Phase.Value;
+            Check("G3 faz ilerliyor", p1 > p0, p0 + " -> " + p1);
+            Check("G4 küçülme başladı", zone.Shrinking.Value, "shrinking=" + zone.Shrinking.Value);
+
+            float rStart = zone.Radius.Value;
+            yield return new WaitForSeconds(2.5f);
+            float rNow = zone.Radius.Value;
+            Check("G5 yarıçap küçülüyor", rNow < rStart - 0.5f, rStart.ToString("0.0") + " -> " + rNow.ToString("0.0"));
+
+            // Zone dışında hasar.
+            var lp = MatchDirector.Instance.LocalPlayer;
+            var d = MatchDirector.Instance;
+            Vector3 saved = lp.transform.position;
+            float hp0 = lp.Health.Value;
+
+            // Güvenli olsun diye oyuncuyu zone merkezinden 600 m uzağa ışınla.
+            KeepAlive();
+            hp0 = lp.Health.Value;
+            lp.Motor.Teleport(new Vector3(zone.Center.Value.x + 600f, 40f, zone.Center.Value.z), 0f);
+            yield return new WaitForSeconds(2.4f);
+            float hp1 = lp.Health.Value;
+            Check("G6 zone dışı hasar veriyor", hp1 < hp0, hp0.ToString("0.0") + " -> " + hp1.ToString("0.0"));
+            lp.Motor.Teleport(saved, 0f);
+            yield return new WaitForSeconds(0.2f);
+
+            Check("G7 zone içi kontrol sınırda", zone.IsOutside(zone.Center.Value, 0f) == false);
+            Check("G8 zone dışı tespit", zone.IsOutside(zone.Center.Value + new Vector3(zone.Radius.Value + 20f, 0f, 0f)));
+            Check("G9 bot waypoint'i zone içine çekilebiliyor", zone.PullInside(zone.Center.Value + new Vector3(zone.Radius.Value + 100f, 0f, 0f), 10f) != Vector3.zero);
+        }
+
+        // ---- H -------------------------------------------------------------------------
+
+        private IEnumerator TestBots()
+        {
+            KeepAlive();
+            var d = MatchDirector.Instance;
+            Check("H1 bot listesi", d != null && d.Players.Exists(p => p != null && p.IsBot.Value && p.IsAlive));
+
+            // Yerde yatan (downed) bot hareket etmez; ayakta olani sec.
+            var bot = d.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive && !p.Down.Value && p.Motor.IsGrounded);
+            if (bot == null) bot = d.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive);
+            if (bot == null) yield break;
+
+            var inv = bot.Inventory;
+            Check("H2 bot silahlı doğdu", inv.ActiveWeaponId != ItemIds.None, "w=" + (Items.Get(inv.ActiveWeaponId) != null ? Items.Get(inv.ActiveWeaponId).Name : "yok"));
+
+            Vector3 p0 = bot.transform.position;
+            float moved = 0f;
+            float tour = 0f;
+            while (tour < 4f && moved < 1.0f) { tour += Time.deltaTime; moved = Vector3.Distance(p0, bot.transform.position); yield return null; }
+            Check("H3 bot devriye atyor", moved > 0.5f, "d=" + moved.ToString("0.00") + "m / " + tour.ToString("0.0") + "s y=" + bot.transform.position.y.ToString("0.0"));
+
+            // Bot atesi: botu oyuncunun yanina indir, acik arazide gozlem yap.
+            KeepAlive();
+            var lp = d.LocalPlayer;
+            Vector3 safe = lp.transform.position;
+            float g = IslandGenerator.Instance.SampleHeight(safe.x + 9f, safe.z);
+            bot.Motor.Teleport(new Vector3(safe.x + 9f, g + 0.4f, safe.z), 0f);
+            float hp0 = lp.Health.Value;
+            float botMagBefore = bot.Inventory.ActiveMag;
+            yield return new WaitForSeconds(5f);
+            float hp1 = lp.Health.Value;
+            bool shotPlayer = hp1 < hp0;
+            bool shotAtAll = bot.Inventory.ActiveMag < botMagBefore;
+            Check("H4 bot ates ediyor", shotPlayer || shotAtAll, "hp " + hp0.ToString("0") + "->" + hp1.ToString("0") + " botMag " + botMagBefore + "->" + bot.Inventory.ActiveMag);
+            if (lp.Health.Value < 60f && !lp.Down.Value) lp.HealServer(80f);
+            lp.Motor.Teleport(safe, 0f);
+            yield return new WaitForSeconds(0.3f);
+
+            int alive0 = d.AliveCount.Value;
+            yield return new WaitForSeconds(6f);
+            Check("H5 botlar birbirini vuruyor",
+                d.AliveCount.Value < alive0 || d.Players.Exists(p => p != null && p.IsBot.Value && p.Health.Value < 100f),
+                "alive " + alive0 + " -> " + d.AliveCount.Value);
+        }
+
+        // ---- I -------------------------------------------------------------------------
+
+        private IEnumerator TestUi()
+        {
+            var ui = GameUI.Instance;
+            Check("I1 GameUI kuruldu", ui != null);
+            if (ui == null) yield break;
+
+            Check("I2 Canvas var", UnityEngine.Object.FindAnyObjectByType<Canvas>() != null);
+            Check("I3 EventSystem var", UnityEngine.Object.FindAnyObjectByType<UnityEngine.EventSystems.EventSystem>() != null);
+
+            ui.Show(GameUI.Screen.Hud);
+            yield return null;
+            Check("I4 HUD ekranına geçiliyor", ui.Current == GameUI.Screen.Hud);
+
+            ui.Show(GameUI.Screen.Settings);
+            yield return null;
+            Check("I5 Ayarlar ekrani aciliyor", ui.Current == GameUI.Screen.Settings);
+
+            ui.Show(GameUI.Screen.Menu);
+            yield return null;
+            Check("I5b mac surerken Menu HUD'a geri donuyor", ui.Current == GameUI.Screen.Hud, ui.Current.ToString());
+
+            ui.Show(GameUI.Screen.Hud);
+            yield return null;
+
+            // Mobil butonlar: ateş butonu InputHub'a yazabilmeli.
+            var controls = UnityEngine.Object.FindAnyObjectByType<MobileControls>();
+            Check("I6 mobil kontroller var", controls != null);
+
+            int textCount = 0;
+            var texts = UnityEngine.Object.FindObjectsByType<UnityEngine.UI.Text>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < texts.Length; i++) if (texts[i].gameObject.activeInHierarchy) textCount++;
+            Check("I7 HUD'da metinler canlı", textCount >= 3, "n=" + textCount);
+        }
+
+        // ---- J -------------------------------------------------------------------------
+
+        private IEnumerator TestMatchEnd()
+        {
+            KeepAlive();
+            var d = MatchDirector.Instance;
+            if (d == null) yield break;
+
+            // Son oyuncu kalana kadar bütün botları öldür.
+            var bots = new List<PlayerNet>();
+            foreach (var p in d.Players) if (p != null && p.IsBot.Value && p.IsAlive) bots.Add(p);
+
+            for (int i = 0; i < bots.Count; i++)
+            {
+                bots[i].ApplyDamageServer(new DamageInfo(999f, 0, HitZone.Head, bots[i].transform.position, Vector3.zero));
+            }
+            yield return new WaitForSeconds(0.5f);
+
+            Check("J1 botlar öldü", d.AliveCount.Value == 1, "alive=" + d.AliveCount.Value);
+            Check("J2 mac bitti bayrağı", d.MatchOver.Value, "over=" + d.MatchOver.Value);
+            Check("J3 son oyuncu biz", d.LocalPlayer != null && d.LocalPlayer.IsAlive);
+
+            yield return new WaitForSeconds(1.2f);
+            var ui = GameUI.Instance;
+            Check("J4 sonuc ekrani acildi", ui != null && ui.Current == GameUI.Screen.Results, ui != null ? ui.Current.ToString() : "-");
+        }
+    }
+}

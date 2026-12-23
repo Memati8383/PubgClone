@@ -16,7 +16,7 @@ namespace PubgClone
         private CharacterController _cc;
         private float _verticalVelocity;
         private float _stepTimer;
-        private bool _proneEdge;
+        private float _lastGroundedTime = -10f;
 
         public bool IsGrounded => _cc != null && _cc.isGrounded;
         public bool IsSprinting { get; private set; }
@@ -46,11 +46,10 @@ namespace PubgClone
 
             Vector2 move = InputHub.Move;
 
-            if (InputHub.ProneHeld && !_proneEdge)
+            if (InputHub.PronePressed)
             {
                 IsProne = !IsProne;
             }
-            _proneEdge = InputHub.ProneHeld;
 
             IsCrouching = InputHub.CrouchHeld && !IsProne;
 
@@ -88,19 +87,24 @@ namespace PubgClone
             Vector3 wish = rot * new Vector3(move.x, 0f, move.y);
             Vector3 planar = wish * speed;
 
+            if (_cc.isGrounded) _lastGroundedTime = Time.time;
+
+            // Coyote time: on uneven terrain isGrounded drops for a frame while walking a slope,
+            // and a jump press on that frame used to be swallowed.
+            bool groundedNow = _cc.isGrounded || (Time.time - _lastGroundedTime) < 0.12f;
+
             if (_cc.isGrounded)
             {
                 _verticalVelocity = -2f;
-                if (jump && !IsProne && !IsCrouching)
-                {
-                    _verticalVelocity = Mathf.Sqrt(JumpHeight * -2f * Gravity);
-                }
             }
-            else
+            if (groundedNow && jump && !IsProne && !IsCrouching)
+            {
+                _verticalVelocity = Mathf.Sqrt(JumpHeight * -2f * Gravity);
+            }
+            else if (!_cc.isGrounded)
             {
                 _verticalVelocity += Gravity * dt;
             }
-
             Vector3 velocity = planar + Vector3.up * _verticalVelocity;
             _cc.Move(velocity * dt);
 
