@@ -15,6 +15,25 @@ namespace PubgClone.EditorTools
     {
         private const string PrefabDir = "Assets/Prefabs/Art";
         private const string VisualConfigPath = "Assets/Resources/VisualConfig.asset";
+        private const string XBotPath = "Assets/Art/Characters/anim_rifle_pack/X Bot.fbx";
+        private const string MeshyGlbPath = "Assets/Art/Characters/meshy/Character_output.glb";
+        private const string MeshyAvatarPath = PrefabDir + "/MeshyHuman.asset";
+        private const string RiflePackDir = "Assets/Art/Characters/anim_rifle_pack";
+        private const string PistolPackDir = "Assets/Art/Characters/anim_pistol_pack";
+
+        // Humanoid states the Meshy character drives. Clips come from the rifle pack,
+        // retargeted onto the X Bot avatar and played through the Meshy humanoid avatar.
+        private static readonly string[] MeshyHumanoidStates =
+        {
+            "idle", "idle aiming", "idle crouching", "walk forward", "run forward",
+            "sprint forward", "walk crouching forward", "jump up", "jump loop", "death from front",
+        };
+
+        private static readonly string[] MeshyLoopStates =
+        {
+            "idle", "idle aiming", "idle crouching", "walk forward", "run forward",
+            "sprint forward", "walk crouching forward", "jump loop",
+        };
 
         [MenuItem("PubgClone/Wire Art")]
         public static void Run()
@@ -29,6 +48,7 @@ namespace PubgClone.EditorTools
             var pistol = BuildWeapon("Assets/Art/Weapons/p92/source/arms@beretta.fbx", 0.40f, "P92", dropName: "armsmesh");
             var crate = BuildProp("Assets/Art/Props/supply_crate/source/Open Lid.fbx", 0.9f, "LootCrate");
             var soldier = BuildSoldier();
+            SetupHumanoidAvatars();
             var character = BuildMeshyCharacter() ?? BuildCharacter();
 
             WireVisualConfig(ar, bolt, pistol, crate, character ?? soldier);
@@ -257,10 +277,120 @@ namespace PubgClone.EditorTools
             "jump loop",
         };
 
+        /// <summary>
+        /// Mixamo packs arrive generic and with their own avatars. X Bot is the skeleton the clips
+        /// were authored on, so it gets a humanoid avatar built from itself; every clip fbx copies
+        /// that avatar, which is what makes the clips retarget to any other humanoid rig.
+        /// </summary>
+        public static Avatar SetupHumanoidAvatars()
+        {
+            var xbotImporter = AssetImporter.GetAtPath(XBotPath) as ModelImporter;
+            if (xbotImporter == null) { Debug.LogWarning("[ArtWiring] X Bot.fbx importer yok"); return null; }
+
+            xbotImporter.animationType = ModelImporterAnimationType.Human;
+            xbotImporter.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+            xbotImporter.SaveAndReimport();
+
+            Avatar xbotAvatar = null;
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(XBotPath))
+            {
+                if (o is Avatar a && a.isHuman) { xbotAvatar = a; break; }
+            }
+            if (xbotAvatar == null) { Debug.LogError("[ArtWiring] X Bot humanoid avatar uretilemedi"); return null; }
+            Debug.Log("[ArtWiring] X Bot avatar: " + xbotAvatar.name + " human=" + xbotAvatar.isHuman + " valid=" + xbotAvatar.isValid);
+
+            foreach (var dir in new[] { RiflePackDir, PistolPackDir })
+            {
+                if (!Directory.Exists(dir)) continue;
+                int retargeted = 0;
+                foreach (var f in Directory.GetFiles(dir, "*.fbx"))
+                {
+                    string name = Path.GetFileNameWithoutExtension(f);
+                    if (name == "X Bot") continue;
+                    string assetPath = dir + "/" + Path.GetFileName(f);
+                    var imp = AssetImporter.GetAtPath(assetPath) as ModelImporter;
+                    if (imp == null) continue;
+                    imp.animationType = ModelImporterAnimationType.Human;
+                    imp.avatarSetup = ModelImporterAvatarSetup.CopyFromOther;
+                    imp.sourceAvatar = xbotAvatar;
+                    imp.SaveAndReimport();
+                    retargeted++;
+                }
+                Debug.Log("[ArtWiring] humanoid clips wired (" + dir + "): " + retargeted);
+            }
+            return xbotAvatar;
+        }
+
+        /// <summary>
+        /// glTFast imports the Meshy glb without a ModelImporter, so no avatar is generated for it.
+        /// Build the humanoid avatar by hand from the rig hierarchy; bone names are Mixamo-style.
+        /// </summary>
+        private static Avatar BuildMeshyHumanoidAvatar(GameObject instance)
+        {
+            var map = new Dictionary<string, string>
+            {
+                { "Hips", "Hips" }, { "Spine", "Spine02" }, { "Chest", "Spine01" }, { "UpperChest", "Spine" },
+                { "Neck", "neck" }, { "Head", "Head" },
+                { "LeftShoulder", "LeftShoulder" }, { "LeftUpperArm", "LeftArm" }, { "LeftLowerArm", "LeftForeArm" }, { "LeftHand", "LeftHand" },
+                { "RightShoulder", "RightShoulder" }, { "RightUpperArm", "RightArm" }, { "RightLowerArm", "RightForeArm" }, { "RightHand", "RightHand" },
+                { "LeftUpperLeg", "LeftUpLeg" }, { "LeftLowerLeg", "LeftLeg" }, { "LeftFoot", "LeftFoot" }, { "LeftToes", "LeftToeBase" },
+                { "RightUpperLeg", "RightUpLeg" }, { "RightLowerLeg", "RightLeg" }, { "RightFoot", "RightFoot" }, { "RightToes", "RightToeBase" },
+                { "Left Thumb Proximal", "LeftHandThumb1" }, { "Left Thumb Intermediate", "LeftHandThumb2" }, { "Left Thumb Distal", "LeftHandThumb3" },
+                { "Left Index Proximal", "LeftHandIndex1" }, { "Left Index Intermediate", "LeftHandIndex2" }, { "Left Index Distal", "LeftHandIndex3" },
+                { "Left Middle Proximal", "LeftHandMiddle1" }, { "Left Middle Intermediate", "LeftHandMiddle2" }, { "Left Middle Distal", "LeftHandMiddle3" },
+                { "Left Ring Proximal", "LeftHandRing1" }, { "Left Ring Intermediate", "LeftHandRing2" }, { "Left Ring Distal", "LeftHandRing3" },
+                { "Left Little Proximal", "LeftHandPinky1" }, { "Left Little Intermediate", "LeftHandPinky2" }, { "Left Little Distal", "LeftHandPinky3" },
+                { "Right Thumb Proximal", "RightHandThumb1" }, { "Right Thumb Intermediate", "RightHandThumb2" }, { "Right Thumb Distal", "RightHandThumb3" },
+                { "Right Index Proximal", "RightHandIndex1" }, { "Right Index Intermediate", "RightHandIndex2" }, { "Right Index Distal", "RightHandIndex3" },
+                { "Right Middle Proximal", "RightHandMiddle1" }, { "Right Middle Intermediate", "RightHandMiddle2" }, { "Right Middle Distal", "RightHandMiddle3" },
+                { "Right Ring Proximal", "RightHandRing1" }, { "Right Ring Intermediate", "RightHandRing2" }, { "Right Ring Distal", "RightHandRing3" },
+                { "Right Little Proximal", "RightHandPinky1" }, { "Right Little Intermediate", "RightHandPinky2" }, { "Right Little Distal", "RightHandPinky3" },
+            };
+
+            var byName = new Dictionary<string, Transform>();
+            var skeleton = new List<SkeletonBone>();
+            foreach (var t in instance.GetComponentsInChildren<Transform>(true))
+            {
+                if (t == instance.transform) continue;
+                if (!byName.ContainsKey(t.name)) byName[t.name] = t;
+                skeleton.Add(new SkeletonBone { name = t.name, position = t.localPosition, rotation = t.localRotation, scale = t.localScale });
+            }
+
+            var human = new List<HumanBone>();
+            foreach (var kv in map)
+            {
+                if (!byName.ContainsKey(kv.Value))
+                {
+                    Debug.LogWarning("[ArtWiring] Meshy riginde kemik yok: " + kv.Value);
+                    continue;
+                }
+                human.Add(new HumanBone { humanName = kv.Key, boneName = kv.Value, limit = new HumanLimit { useDefaultValues = true } });
+            }
+
+            var desc = new HumanDescription
+            {
+                human = human.ToArray(),
+                skeleton = skeleton.ToArray(),
+                upperArmTwist = 0.5f, lowerArmTwist = 0.5f, upperLegTwist = 0.5f, lowerLegTwist = 0.5f,
+                armStretch = 0.05f, legStretch = 0.05f, feetSpacing = 0f, hasTranslationDoF = false,
+            };
+
+            var avatar = AvatarBuilder.BuildHumanAvatar(instance, desc);
+            if (avatar == null || !avatar.isValid || !avatar.isHuman)
+            {
+                Debug.LogError("[ArtWiring] Meshy humanoid avatar gecersiz: " + (avatar == null ? "null" : "valid=" + avatar.isValid + " human=" + avatar.isHuman));
+                return null;
+            }
+            avatar.name = "MeshyHuman";
+            AssetDatabase.DeleteAsset(MeshyAvatarPath);
+            AssetDatabase.CreateAsset(avatar, MeshyAvatarPath);
+            return avatar;
+        }
+
         /// <summary>Meshy soldier: its own rig plus the walk/run cycles from the same export family.</summary>
         private static GameObject BuildMeshyCharacter()
         {
-            var src = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Characters/meshy/Character_output.glb");
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>(MeshyGlbPath);
             if (src == null) return null;
 
             var instance = Object.Instantiate(src);
@@ -269,11 +399,40 @@ namespace PubgClone.EditorTools
             StripAnimator(instance);
             Normalize(instance, 1.80f, alongLongest: false, addMuzzle: false);
 
+            var meshyAvatar = BuildMeshyHumanoidAvatar(instance);
+
             string ctrlPath = PrefabDir + "/MeshyCharacter.controller";
             AssetDatabase.DeleteAsset(ctrlPath);
             var controller = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
             var sm = controller.layers[0].stateMachine;
-            int added = 0;
+            var stateByName = new Dictionary<string, AnimatorState>();
+            var clipPathByState = new Dictionary<string, string>();
+            AnimatorState idleState = null;
+            int humanoidAdded = 0;
+
+            foreach (var stateName in MeshyHumanoidStates)
+            {
+                // The pack ships the death take as "death from the front.fbx".
+                string fileName = stateName == "death from front" ? "death from the front" : stateName;
+                string clipPath = RiflePackDir + "/" + fileName + ".fbx";
+                AnimationClip clip = null;
+                foreach (var o in AssetDatabase.LoadAllAssetsAtPath(clipPath))
+                {
+                    if (o is AnimationClip c && !c.name.StartsWith("__")) { clip = c; break; }
+                }
+                if (clip == null) { Debug.LogWarning("[ArtWiring] klip yok: " + clipPath); continue; }
+                bool loop = System.Array.IndexOf(MeshyLoopStates, stateName) >= 0;
+                clip.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
+                var st = sm.AddState(stateName);
+                st.motion = clip;
+                clipPathByState[stateName] = clipPath;
+                stateByName[stateName] = st;
+                if (stateName == "idle") idleState = st;
+                humanoidAdded++;
+            }
+            if (idleState != null) sm.defaultState = idleState;
+
+            int backupAdded = 0;
             foreach (var file in new[] { "Animation_Walking_withSkin.glb", "Animation_Running_withSkin.glb" })
             {
                 string clipPath = "Assets/Art/Characters/meshy/" + file;
@@ -281,14 +440,26 @@ namespace PubgClone.EditorTools
                 {
                     if (!(o is AnimationClip c) || c.name.StartsWith("__")) continue;
                     c.wrapMode = WrapMode.Loop;
-                    string state = file.Contains("Running") ? "run" : "walk";
+                    string state = file.Contains("Running") ? "meshy_run" : "meshy_walk";
                     var st = sm.AddState(state);
                     st.motion = c;
-                    added++;
+                    stateByName[state] = st;
+                    clipPathByState[state] = clipPath;
+                    backupAdded++;
                     break;
                 }
             }
-            Debug.Log("[ArtWiring] meshy states: " + added);
+
+            Debug.Log("[ArtWiring] meshy states: " + (humanoidAdded + backupAdded) + " (humanoid=" + humanoidAdded + ", backup=" + backupAdded + ")");
+            foreach (var kv in stateByName)
+            {
+                var clip = kv.Value.motion as AnimationClip;
+                string clipPath;
+                clipPathByState.TryGetValue(kv.Key, out clipPath);
+                var imp = clipPath != null ? AssetImporter.GetAtPath(clipPath) as ModelImporter : null;
+                string avatarName = imp == null ? "gltf" : (imp.sourceAvatar != null ? imp.sourceAvatar.name : (imp.avatarSetup == ModelImporterAvatarSetup.CreateFromThisModel ? "self" : "none"));
+                Debug.Log("[ArtWiring] meshy state '" + kv.Key + "' clip='" + (clip != null ? clip.name : "null") + "' human=" + (clip != null && clip.isHumanMotion) + " sourceAvatar=" + avatarName);
+            }
 
             // Materials inside an imported model are read-only; build our own asset and bind it.
             Texture2D albedo = null;
@@ -312,7 +483,9 @@ namespace PubgClone.EditorTools
             var animator = instance.GetComponentInChildren<Animator>();
             if (animator == null) animator = instance.AddComponent<Animator>();
             animator.runtimeAnimatorController = controller;
+            animator.avatar = meshyAvatar;
             animator.applyRootMotion = false;
+            Debug.Log("[ArtWiring] meshy prefab avatar=" + (meshyAvatar != null ? meshyAvatar.name + " human=" + meshyAvatar.isHuman + " valid=" + meshyAvatar.isValid : "NULL"));
             if (instance.GetComponent<MeshyAnimator>() == null) instance.AddComponent<MeshyAnimator>();
 
             return SavePrefab(instance, "CharacterMeshy");

@@ -2,67 +2,66 @@ using UnityEngine;
 
 namespace PubgClone
 {
-    /// <summary>Meshy character: only walk and run cycles exist on its rig, so the rest of the states are held poses.</summary>
+    /// <summary>
+    /// Meshy soldier driven by the Mixamo pack clips retargeted through the humanoid avatar.
+    /// State names match the Animator states ArtWiring builds on MeshyCharacter.controller.
+    /// </summary>
     public class MeshyAnimator : MonoBehaviour
     {
         private Animator _anim;
         private PlayerMotor _motor;
         private PlayerNet _net;
         private string _current;
-        private Quaternion _baseRot;
+        private bool _dead;
+        private float _deadAt;
 
         private void Awake()
         {
             _anim = GetComponentInChildren<Animator>();
             _motor = GetComponentInParent<PlayerMotor>();
             _net = GetComponentInParent<PlayerNet>();
-            _baseRot = transform.localRotation;
         }
 
         private void Update()
         {
             if (_anim == null || _motor == null) return;
 
-            byte deploy = _net != null ? _net.Deploy.Value : PlayerFlight.ModeGround;
-            bool alive = _net == null || _net.IsAlive;
-
-            if (!alive)
+            if (_net != null && !_net.IsAlive)
             {
-                _anim.speed = 0f;
-                transform.localRotation = _baseRot * Quaternion.Euler(-84f, 0f, 0f);
-                return;
-            }
-            transform.localRotation = _baseRot;
-
-            if (deploy != PlayerFlight.ModeGround)
-            {
-                // Havada yurume/koşma oynamaz: animasyonu durdur, son pozu tut.
-                _anim.speed = 0f;
-                return;
-            }
-
-            if (!_motor.IsMoving)
-            {
-                // Idle klipi yok: yurume klibini notr karede dondur (A-pose gorunmesin).
-                if (_current != "idle")
+                if (!_dead)
                 {
-                    _current = "idle";
-                    _anim.Play("walk", 0, 0f);
-                    _anim.Update(0.18f);
-                    _anim.speed = 0f;
+                    _dead = true;
+                    _deadAt = Time.time;
+                    _current = "death from front";
+                    _anim.speed = 1f;
+                    _anim.Play(_current, 0, 0f);
+                }
+                else if (_anim.speed > 0f)
+                {
+                    float len = _anim.GetCurrentAnimatorStateInfo(0).length;
+                    if (len > 0.01f && Time.time - _deadAt >= len) _anim.speed = 0f;   // hold the final frame
                 }
                 return;
             }
+            _dead = false;
 
-            string want = _motor.IsMoving && _motor.IsSprinting ? "run" : "walk";
-
+            string want = Pick();
+            if (want == _current) return;
+            _current = want;
             _anim.speed = 1f;
-            if (want != _current || _current == "idle")
-            {
-                _current = want;
-                _anim.speed = 1f;
-                _anim.Play(want, 0, 0f);
-            }
+            _anim.Play(want, 0, 0f);
+        }
+
+        private string Pick()
+        {
+            // Havada yer adimi klipi oynamaz: ziplama dongusu.
+            if (_net != null && _net.Deploy.Value != PlayerFlight.ModeGround) return "jump loop";
+
+            if (_motor.IsProne) return _motor.IsMoving ? "walk crouching forward" : "idle crouching";
+            if (_motor.IsCrouching) return _motor.IsMoving ? "walk crouching forward" : "idle crouching";
+            if (_motor.IsSprinting) return "sprint forward";
+            if (_motor.IsMoving) return _motor.IsAds ? "walk forward" : "run forward";
+            return _motor.IsAds ? "idle aiming" : "idle";
         }
     }
 }
