@@ -166,21 +166,26 @@ namespace PubgClone.EditorTools
             light.shadows = LightShadows.Soft;
             lightGo.transform.rotation = Quaternion.Euler(48f, 35f, 0f);
 
+            // NetworkManager must live alone: a GameObject with NetworkManager may not also
+            // carry a NetworkObject anywhere under it (Unity refuses the scene otherwise).
             var netGo = new GameObject("Network");
-            // In-scene NetworkObjects (the director and the zone) need a NetworkObject on this
-            // object, otherwise nothing is spawned when a host starts.
-            netGo.AddComponent<NetworkObject>();
             var manager = netGo.AddComponent<NetworkManager>();
             var transport = netGo.AddComponent<UnityTransport>();
             transport.SetConnectionData("127.0.0.1", 7777);
-            netGo.AddComponent<NetBootstrap>();
-            var director = netGo.AddComponent<MatchDirector>();
-            netGo.AddComponent<ZoneController>();
-            netGo.AddComponent<ProjectileSystem>();
-            netGo.AddComponent<LootSpawner>();
-            netGo.AddComponent<IslandGenerator>();
+            var bootstrap = netGo.AddComponent<NetBootstrap>();
+
+            // In-scene NetworkObjects live on their own root.
+            var sysGo = new GameObject("NetworkSystems");
+            sysGo.AddComponent<NetworkObject>();
+            var director = sysGo.AddComponent<MatchDirector>();
+            sysGo.AddComponent<ZoneController>();
+            sysGo.AddComponent<ProjectileSystem>();
+            sysGo.AddComponent<LootSpawner>();
+            sysGo.AddComponent<IslandGenerator>();
 
             manager.NetworkConfig.NetworkTransport = transport;
+            bootstrap.Manager = manager;
+            bootstrap.Transport = transport;
             manager.NetworkConfig.Prefabs.Add(new NetworkPrefab { Prefab = playerPrefab });
             // Scene management ON: the in-scene NetworkBehaviours (director, zone, loot) spawn
             // automatically when a client connects. With it off they stay unspawned and every
