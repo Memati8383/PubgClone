@@ -19,6 +19,7 @@ namespace PubgClone
         private GameObject _visual;
         private ushort _visualWeapon;
         private Transform _muzzle;
+        private Vector3 _baseScale = Vector3.one;
 
         public float CurrentSpread => _spread;
         public bool IsReloading => _reloadTimer > 0f;
@@ -29,6 +30,35 @@ namespace PubgClone
             _inv = GetComponent<PlayerInventory>();
             _motor = GetComponent<PlayerMotor>();
             _cam = GetComponent<PlayerCamera>();
+        }
+
+        private Transform _hand;
+
+        /// <summary>Weapon glued to the right hand bone in third person; the muzzle still follows the aim.</summary>
+        private void LateUpdate()
+        {
+            if (!IsLocalPlayer() || _visual == null) return;
+            if (_cam != null && _cam.FirstPerson) return;
+
+            if (_hand == null) _hand = FindHand();
+            if (_hand == null) return;
+
+            _visual.transform.position = _hand.position;
+            _visual.transform.rotation = _cam.AimRotation;
+        }
+
+        private Transform FindHand()
+        {
+            var visual = GetComponent<CharacterVisual>();
+            Transform root = visual != null ? visual.transform : transform;
+            var all = root.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                string n = all[i].name.ToLowerInvariant();
+                if (n.Contains("righthand") && !n.Contains("index") && !n.Contains("middle") && !n.Contains("pinky") && !n.Contains("ring") && !n.Contains("thumb"))
+                    return all[i];
+            }
+            return null;
         }
 
         private void Update()
@@ -80,12 +110,15 @@ namespace PubgClone
             if (id == ItemIds.None) return;
 
             Transform hold = _cam != null && _cam.FirstPerson ? _cam.Cam.transform : transform;
-            Vector3 localPos = _cam != null && _cam.FirstPerson ? new Vector3(0.22f, -0.22f, 0.45f) : new Vector3(0.26f, 1.25f, 0.35f);
+            Vector3 localPos = _cam != null && _cam.FirstPerson ? new Vector3(0.22f, -0.22f, 0.45f) : Vector3.zero;
             _visual = PlaceholderArt.BuildWeaponVisual(id, hold, localPos, Quaternion.identity);
             if (_visual != null)
             {
+                // Prefab root scale carries the normalisation from ArtWiring — never overwrite it.
+                _baseScale = _visual.transform.localScale;
                 _visual.transform.localPosition = localPos;
-                _visual.transform.localRotation = Quaternion.identity;
+                _visual.transform.localRotation = _cam != null && _cam.FirstPerson ? Quaternion.Euler(2f, -4f, 0f) : Quaternion.identity;
+                _visual.transform.localScale = _baseScale * (_cam != null && _cam.FirstPerson ? 0.62f : 1f);
                 _muzzle = FindDeep(_visual.transform, "Muzzle") ?? _visual.transform;
             }
         }

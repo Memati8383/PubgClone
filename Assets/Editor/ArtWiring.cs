@@ -26,11 +26,12 @@ namespace PubgClone.EditorTools
 
             var ar = BuildWeapon("Assets/Art/Weapons/ak47/source/ak47-animated.fbx", 0.95f, "AR47");
             var bolt = BuildKar98k("Bolt98");
-            var pistol = BuildWeapon("Assets/Art/Weapons/p92/source/arms@beretta.fbx", 0.40f, "P92");
+            var pistol = BuildWeapon("Assets/Art/Weapons/p92/source/arms@beretta.fbx", 0.40f, "P92", dropName: "armsmesh");
             var crate = BuildProp("Assets/Art/Props/supply_crate/source/Open Lid.fbx", 0.9f, "LootCrate");
             var soldier = BuildSoldier();
+            var character = BuildCharacter();
 
-            WireVisualConfig(ar, bolt, pistol, crate, soldier);
+            WireVisualConfig(ar, bolt, pistol, crate, character ?? soldier);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[ArtWiring] done");
@@ -72,13 +73,21 @@ namespace PubgClone.EditorTools
 
         // ---- geometry ----------------------------------------------------------------
 
-        private static GameObject BuildWeapon(string assetPath, float targetLength, string name)
+        private static GameObject BuildWeapon(string assetPath, float targetLength, string name, string dropName = null)
         {
             var src = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
             if (src == null) { Debug.LogWarning("[ArtWiring] yok: " + assetPath); return null; }
 
             var instance = Object.Instantiate(src);
             instance.name = name;
+            if (!string.IsNullOrEmpty(dropName))
+            {
+                // FPS rigs ship their own arms; a weapon held by the world character must not carry them.
+                foreach (var t in instance.GetComponentsInChildren<Transform>(true))
+                {
+                    if (t != null && t.name.ToLowerInvariant().Contains(dropName)) Object.DestroyImmediate(t.gameObject);
+                }
+            }
             StripAnimator(instance);
             StripPhysics(instance);
             Normalize(instance, targetLength, alongLongest: true, addMuzzle: true);
@@ -162,6 +171,69 @@ namespace PubgClone.EditorTools
         }
 
         /// <summary>Imported GLB/FBX bring their own colliders; ours would fight the CharacterController.</summary>
+        private static readonly string[] RiflePackLoops =
+        {
+            "idle", "idle aiming", "idle crouching", "idle crouching aiming",
+            "walk forward", "walk forward left", "walk forward right", "walk left", "walk right",
+            "walk backward", "walk backward left", "walk backward right",
+            "walk crouching forward", "walk crouching left", "walk crouching right",
+            "walk crouching backward", "run forward", "run backward", "run left", "run right",
+            "sprint forward", "sprint left", "sprint right", "sprint backward",
+            "jump loop",
+        };
+
+        /// <summary>X Bot from the locomotion packs: same rig the clips were authored on.</summary>
+        private static GameObject BuildCharacter()
+        {
+            const string srcPath = "Assets/Art/Characters/anim_rifle_pack/X Bot.fbx";
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>(srcPath);
+            if (src == null) { Debug.LogWarning("[ArtWiring] X Bot.fbx yok"); return null; }
+
+            var instance = Object.Instantiate(src);
+            instance.name = "Character";
+            StripPhysics(instance);
+            StripAnimator(instance);
+            Normalize(instance, 1.80f, alongLongest: false, addMuzzle: false);
+
+            string ctrlPath = PrefabDir + "/Character.controller";
+            AssetDatabase.DeleteAsset(ctrlPath);
+            var controller = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
+            var sm = controller.layers[0].stateMachine;
+
+            const string packDir = "Assets/Art/Characters/anim_rifle_pack";
+            int added = 0;
+            foreach (var f in Directory.GetFiles(packDir, "*.fbx"))
+            {
+                string name = Path.GetFileNameWithoutExtension(f);
+                if (name == "X Bot") continue;
+
+                string assetPath = packDir + "/" + Path.GetFileName(f);
+                AnimationClip clip = null;
+                foreach (var o in AssetDatabase.LoadAllAssetsAtPath(assetPath))
+                {
+                    if (o is AnimationClip c && !c.name.StartsWith("__")) { clip = c; break; }
+                }
+                if (clip == null) continue;
+
+                bool loop = System.Array.IndexOf(RiflePackLoops, name) >= 0;
+                clip.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
+
+                var st = sm.AddState(name);
+                st.motion = clip;
+                added++;
+            }
+            Debug.Log("[ArtWiring] character states: " + added);
+
+            var animator = instance.GetComponentInChildren<Animator>();
+            if (animator == null) animator = instance.AddComponent<Animator>();
+            animator.runtimeAnimatorController = controller;
+            animator.applyRootMotion = false;
+
+            if (instance.GetComponent<LocomotionAnimator>() == null) instance.AddComponent<LocomotionAnimator>();
+
+            return SavePrefab(instance, "Character");
+        }
+
         private static void StripPhysics(GameObject go)
         {
             foreach (var c in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
@@ -189,9 +261,21 @@ namespace PubgClone.EditorTools
 
             if (alongLongest)
             {
-                // Longest axis becomes the barrel (+Z).
-                if (size.x >= size.y && size.x >= size.z) go.transform.rotation = go.transform.rotation * Quaternion.Euler(0f, -90f, 0f);
-                else if (size.y >= size.x && size.y >= size.z) go.transform.rotation = go.transform.rotation * Quaternion.Euler(-90f, 0f, 0f);
+                // Rotate the CONTENT, never the root: gameplay code overwrites the root rotation
+                // every frame (aim direction), which would undo a root-level fixup.
+                Quaternion fix = Quaternion.identity;
+                if (size.x >= size.y && size.x >= size.z) fix = Quaternion.Euler(0f, -90f, 0f);
+                else if (size.y >= size.x && size.y >= size.z) fix = Quaternion.Euler(-90f, 0f, 0f);
+
+                if (fix != Quaternion.identity)
+                {
+                    var holder = new GameObject("Model");
+                    holder.transform.SetParent(go.transform, false);
+                    var kids = new System.Collections.Generic.List<Transform>();
+                    foreach (Transform c in go.transform) if (c != holder.transform) kids.Add(c);
+                    foreach (var c in kids) c.SetParent(holder.transform, true);
+                    holder.transform.rotation = fix;
+                }
                 RecalculateBounds(go, out b, out size);
                 longest = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
             }

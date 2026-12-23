@@ -229,7 +229,8 @@ namespace PubgClone
             var island = IslandGenerator.Instance;
             float ground = island.SampleHeight(lp.transform.position.x, lp.transform.position.z);
             float dy = lp.transform.position.y - ground;
-            Check("B16 oyuncu zeminde", dy > -0.6f && dy < 2.2f, "dy=" + dy.ToString("0.00"));
+            // Catiya da inmis olabilir: onemli olan ayakta ve zemine yakin olmasi.
+            Check("B16 oyuncu zeminde", lp.Motor.IsGrounded && dy > -0.6f && dy < 12f, "dy=" + dy.ToString("0.00") + " grounded=" + lp.Motor.IsGrounded);
             Check("B17 karakter gorseli kurulu", lp.GetComponent<CharacterVisual>() != null);
 
             var cc = lp.GetComponent<CharacterController>();

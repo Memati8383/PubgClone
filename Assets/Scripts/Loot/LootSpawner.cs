@@ -118,16 +118,26 @@ namespace PubgClone
             var def = Items.Get(itemId);
             bool isWeapon = def != null && def.Kind == ItemKind.Weapon;
 
-            var visual = GameObject.CreatePrimitive(isWeapon ? PrimitiveType.Cube : PrimitiveType.Cube);
-            visual.transform.SetParent(go.transform, false);
-            visual.transform.localScale = isWeapon ? new Vector3(0.9f, 0.12f, 0.22f) : new Vector3(0.3f, 0.3f, 0.3f);
-            visual.transform.localPosition = new Vector3(0f, 0.18f, 0f);
-            visual.layer = GameInfo.LayerLoot;
-            var col = visual.GetComponent<Collider>();
-            if (col != null) Destroy(col);
+            GameObject visual = null;
+            var cfg = VisualConfig.Load();
+            if (cfg != null && cfg.lootBoxModel != null)
+            {
+                visual = Instantiate(cfg.lootBoxModel, go.transform);
+                visual.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+                visual.transform.localScale = Vector3.one * 0.55f;
+            }
+            else
+            {
+                visual = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                visual.transform.SetParent(go.transform, false);
+                visual.transform.localScale = isWeapon ? new Vector3(0.9f, 0.12f, 0.22f) : new Vector3(0.3f, 0.3f, 0.3f);
+                visual.transform.localPosition = new Vector3(0f, 0.18f, 0f);
+                var rend = visual.GetComponent<Renderer>();
+                if (rend != null) rend.sharedMaterial = MaterialCache.Get(def != null ? def.Tint : Color.white);
+            }
 
-            var rend = visual.GetComponent<Renderer>();
-            if (rend != null) rend.sharedMaterial = MaterialCache.Get(def != null ? def.Tint : Color.white);
+            visual.layer = GameInfo.LayerLoot;
+            foreach (var c in visual.GetComponentsInChildren<Collider>(true)) Destroy(c);
 
             var box = go.AddComponent<BoxCollider>();
             box.isTrigger = true;
