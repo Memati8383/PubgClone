@@ -16,7 +16,7 @@ MonoBehaviour:
   weaponSmg9Model: {fileID: 0}
   weaponBolt98Model: {fileID: 1275138170112914088, guid: ef25da83610844a459e71b2d82deb3da, type: 3}
   weaponPistolModel: {fileID: 7869752122825609646, guid: 388af9fd195467648addc743d2c35862, type: 3}
-  playerModel: {fileID: 842520141566521316, guid: 22345a223c2f88a418d0054fc812c8c7, type: 3}
-  botModel: {fileID: 842520141566521316, guid: 22345a223c2f88a418d0054fc812c8c7, type: 3}
+  playerModel: {fileID: 8233569828978863881, guid: 793cf137d8c130a48b0886be0d6345a6, type: 3}
+  botModel: {fileID: 8233569828978863881, guid: 793cf137d8c130a48b0886be0d6345a6, type: 3}
   lootBoxModel: {fileID: 1495392396633035322, guid: 42c1fafb3522df54ca6a0b49a1398db1, type: 3}
   containerModel: {fileID: 0}

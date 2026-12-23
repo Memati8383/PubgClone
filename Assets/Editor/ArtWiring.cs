@@ -29,7 +29,7 @@ namespace PubgClone.EditorTools
             var pistol = BuildWeapon("Assets/Art/Weapons/p92/source/arms@beretta.fbx", 0.40f, "P92", dropName: "armsmesh");
             var crate = BuildProp("Assets/Art/Props/supply_crate/source/Open Lid.fbx", 0.9f, "LootCrate");
             var soldier = BuildSoldier();
-            var character = BuildCharacter();
+            var character = BuildMeshyCharacter() ?? BuildCharacter();
 
             WireVisualConfig(ar, bolt, pistol, crate, character ?? soldier);
             AssetDatabase.SaveAssets();
@@ -256,6 +256,67 @@ namespace PubgClone.EditorTools
             "sprint forward", "sprint left", "sprint right", "sprint backward",
             "jump loop",
         };
+
+        /// <summary>Meshy soldier: its own rig plus the walk/run cycles from the same export family.</summary>
+        private static GameObject BuildMeshyCharacter()
+        {
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Characters/meshy/Character_output.glb");
+            if (src == null) return null;
+
+            var instance = Object.Instantiate(src);
+            instance.name = "CharacterMeshy";
+            StripPhysics(instance);
+            StripAnimator(instance);
+            Normalize(instance, 1.80f, alongLongest: false, addMuzzle: false);
+
+            string ctrlPath = PrefabDir + "/MeshyCharacter.controller";
+            AssetDatabase.DeleteAsset(ctrlPath);
+            var controller = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
+            var sm = controller.layers[0].stateMachine;
+            int added = 0;
+            foreach (var file in new[] { "Animation_Walking_withSkin.glb", "Animation_Running_withSkin.glb" })
+            {
+                string clipPath = "Assets/Art/Characters/meshy/" + file;
+                foreach (var o in AssetDatabase.LoadAllAssetsAtPath(clipPath))
+                {
+                    if (!(o is AnimationClip c) || c.name.StartsWith("__")) continue;
+                    c.wrapMode = WrapMode.Loop;
+                    string state = file.Contains("Running") ? "run" : "walk";
+                    var st = sm.AddState(state);
+                    st.motion = c;
+                    added++;
+                    break;
+                }
+            }
+            Debug.Log("[ArtWiring] meshy states: " + added);
+
+            // Materials inside an imported model are read-only; build our own asset and bind it.
+            Texture2D albedo = null;
+            var glbData = AssetDatabase.LoadAllAssetsAtPath("Assets/Art/Characters/meshy/Character_output.glb");
+            foreach (var o in glbData) if (o is Texture2D t) { albedo = t; break; }
+
+            var urp = Shader.Find("Universal Render Pipeline/Lit");
+            var mat = new Material(urp);
+            if (albedo != null) mat.SetTexture("_BaseMap", albedo);
+            string matPath = PrefabDir + "/Mat_CharacterMeshy.mat";
+            AssetDatabase.DeleteAsset(matPath);
+            AssetDatabase.CreateAsset(mat, matPath);
+
+            foreach (var r in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = new Material[r.sharedMaterials.Length];
+                for (int i = 0; i < mats.Length; i++) mats[i] = mat;
+                r.sharedMaterials = mats;
+            }
+
+            var animator = instance.GetComponentInChildren<Animator>();
+            if (animator == null) animator = instance.AddComponent<Animator>();
+            animator.runtimeAnimatorController = controller;
+            animator.applyRootMotion = false;
+            if (instance.GetComponent<MeshyAnimator>() == null) instance.AddComponent<MeshyAnimator>();
+
+            return SavePrefab(instance, "CharacterMeshy");
+        }
 
         /// <summary>X Bot from the locomotion packs: same rig the clips were authored on.</summary>
         private static GameObject BuildCharacter()
