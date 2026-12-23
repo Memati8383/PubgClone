@@ -98,6 +98,12 @@ namespace PubgClone
                 return firstAid ? ItemIds.FirstAid : ItemIds.Bandage;
             }
 
+            if (roll < 0.86)
+            {
+                amount = 1;
+                return ItemIds.Grenade;
+            }
+
             // Gear: rarer tiers fall off hard.
             double tierRoll = rng.NextDouble();
             int tier = tierRoll < 0.62 ? 0 : tierRoll < 0.90 ? 1 : 2;

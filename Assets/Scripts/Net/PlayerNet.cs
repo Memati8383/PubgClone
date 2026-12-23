@@ -90,6 +90,15 @@ namespace PubgClone
 
         private void Update()
         {
+            if (IsOwner && !IsBot.Value && IsAlive && InputHub.GrenadePressed)
+            {
+                Vector3 dir = Cam != null ? Cam.AimRotation * Vector3.forward : transform.forward;
+                Vector3 origin = Cam != null && Cam.Cam != null && Cam.FirstPerson
+                    ? Cam.Cam.transform.position + dir * 0.35f
+                    : transform.position + Vector3.up * (Motor != null ? Motor.EyeHeight : 1.6f) + dir * 0.45f;
+                RequestThrowServerRpc(origin, dir);
+            }
+
             if (!IsServer) return;
             if (Down.Value && Health.Value > 0f)
             {
@@ -193,6 +202,22 @@ namespace PubgClone
         }
 
         /// <summary>Deployment request. Only forward transitions are accepted, so the fall cannot be skipped.</summary>
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        public void RequestThrowServerRpc(Vector3 origin, Vector3 direction)
+        {
+            if (!IsServer || !IsAlive) return;
+            if (Inventory == null || Inventory.Grenades.Value <= 0) return;
+            Inventory.Grenades.Value--;
+            Vector3 dir = direction.sqrMagnitude > 0.0001f ? direction.normalized : transform.forward;
+            ThrowGrenadeRpc(origin, dir);
+        }
+
+        [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
+        public void ThrowGrenadeRpc(Vector3 origin, Vector3 direction)
+        {
+            GrenadeSim.Spawn(origin, direction, NetId);
+        }
+
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         public void RequestDeployServerRpc(byte target)
         {

@@ -20,6 +20,7 @@ namespace PubgClone
         public float Pitch { get; private set; }
         public bool FirstPerson { get; private set; }
         public bool IsAiming { get; set; }
+        public float AdsFovOverride = -1f;
         public float Lean { get; private set; }
 
         private float _distance = TppDistance;
@@ -75,7 +76,7 @@ namespace PubgClone
             Vector3 pivot = transform.position + Vector3.up * eye;
             Quaternion aim = Quaternion.Euler(Pitch, Yaw, 0f);
 
-            float targetFov = IsAiming ? AdsFov : BaseFov;
+            float targetFov = IsAiming ? (AdsFovOverride > 0f ? AdsFovOverride : AdsFov) : BaseFov;
             _fov = Mathf.Lerp(_fov, targetFov, 0.18f);
             Cam.fieldOfView = _fov;
 

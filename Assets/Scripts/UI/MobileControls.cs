@@ -70,6 +70,8 @@ namespace PubgClone
                 UIBuild.Place(UIBuild.Node("HealButton", root), br, br, new Vector2(colB, row2), btn), UIBuild.ButtonBg, UIBuild.White);
             MakeTap(root, "SwitchButton", "SILAH", SwitchWeapon,
                 UIBuild.Place(UIBuild.Node("SwitchButton", root), br, br, new Vector2(colA, row3), btn), UIBuild.ButtonBg, UIBuild.White);
+            MakeTap(root, "GrenadeButton", "BOMBA", () => InputHub.Press(11),
+                UIBuild.Place(UIBuild.Node("GrenadeButton", root), br, br, new Vector2(colB, row3), btn), UIBuild.ButtonBg, UIBuild.White);
 
             // Left cluster: stance and lean, above the stick so the thumb can reach both.
             Vector2 bl = new Vector2(0f, 0f);

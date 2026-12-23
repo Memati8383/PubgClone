@@ -48,6 +48,7 @@ namespace PubgClone
         private Image[] _vignette;
         private bool _vignetteOn;
         private MinimapPanel _minimap;
+        private GameObject _scopeRoot;
 
         private GameObject _perfRoot;
         private Text _perfFpsText;
@@ -86,6 +87,34 @@ namespace PubgClone
             BuildPerfPanel();
             BuildScoreboard();
             _minimap = MinimapPanel.Create(Root);
+            BuildScopeCrosshair();
+        }
+
+        private void BuildScopeCrosshair()
+        {
+            RectTransform root = UIBuild.Node("ScopeCrosshair", Root);
+            UIBuild.Place(root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(120f, 120f));
+            _scopeRoot = root.gameObject;
+
+            Color ink = new Color(0f, 0f, 0f, 0.9f);
+            AddScopeTick(root, "Left", new Vector2(-26f, 0f), new Vector2(28f, 2f), ink);
+            AddScopeTick(root, "Right", new Vector2(26f, 0f), new Vector2(28f, 2f), ink);
+            AddScopeTick(root, "Top", new Vector2(0f, 26f), new Vector2(2f, 28f), ink);
+            AddScopeTick(root, "Bottom", new Vector2(0f, -26f), new Vector2(2f, 28f), ink);
+            AddScopeTick(root, "Dot", Vector2.zero, new Vector2(3f, 3f), ink);
+
+            _scopeRoot.SetActive(false);
+        }
+
+        private static void AddScopeTick(Transform parent, string name, Vector2 pos, Vector2 size, Color color)
+        {
+            Image img = UIBuild.Img(name, parent, color);
+            UIBuild.Place(img.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), pos, size);
+        }
+
+        private void SetScopeVisible(bool on)
+        {
+            if (_scopeRoot != null && _scopeRoot.activeSelf != on) _scopeRoot.SetActive(on);
         }
 
         private void BuildPerfPanel()
@@ -348,6 +377,7 @@ namespace PubgClone
             _perfObjText.text = "OBJ: --";
             SetPerfEnabled(PlayerPrefs.GetInt(PerfPrefKey, 1) == 1, false);
             if (_minimap != null) _minimap.SetVisible(true);
+            SetScopeVisible(false);
             OnPrompt(HudSignals.Prompt);
             SetVignette(false);
         }
@@ -481,6 +511,10 @@ namespace PubgClone
                 _medsText.text = "BANDAJ " + inv.Bandages.Value + "   ILK YARDIM " + inv.FirstAids.Value;
             }
 
+            bool scope = p.Cam != null && p.Cam.FirstPerson && p.Cam.IsAiming
+                && inv != null && inv.ActiveWeaponId == ItemIds.Bolt98;
+            SetScopeVisible(scope);
+
             bool outside = zp != null && zp.IsSpawned && zp.IsOutside(p.transform.position);
             SetVignette(outside);
         }
@@ -560,6 +594,7 @@ namespace PubgClone
             _slotText[1].text = "2  -";
             _slotBg[0].color = SlotInactive;
             _slotBg[1].color = SlotInactive;
+            SetScopeVisible(false);
             SetVignette(false);
         }
 

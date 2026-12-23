@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace PubgClone
 {
-    public enum ItemKind { Weapon, Ammo, Helmet, Vest, Backpack, Med }
+    public enum ItemKind { Weapon, Ammo, Helmet, Vest, Backpack, Med, Grenade }
 
     public enum Rarity { Common, Rare, Epic }
 
@@ -27,6 +27,7 @@ namespace PubgClone
         public const ushort Backpack1 = 50;
         public const ushort Backpack2 = 51;
         public const ushort Backpack3 = 52;
+        public const ushort Grenade = 60;
     }
 
     public class ItemDef
@@ -127,6 +128,9 @@ namespace PubgClone
             Add(new ItemDef { Id = ItemIds.Backpack1, Name = "Backpack L1", Kind = ItemKind.Backpack, Rarity = Rarity.Common, Tint = new Color(0.45f, 0.4f, 0.3f) });
             Add(new ItemDef { Id = ItemIds.Backpack2, Name = "Backpack L2", Kind = ItemKind.Backpack, Rarity = Rarity.Rare, Tint = new Color(0.35f, 0.4f, 0.3f) });
             Add(new ItemDef { Id = ItemIds.Backpack3, Name = "Backpack L3", Kind = ItemKind.Backpack, Rarity = Rarity.Epic, Tint = new Color(0.22f, 0.25f, 0.2f) });
+
+            // ---- Grenade ----
+            Add(new ItemDef { Id = ItemIds.Grenade, Name = "El Bombasi", Kind = ItemKind.Grenade, Rarity = Rarity.Common, StackSize = 3, Tint = new Color(0.14f, 0.24f, 0.12f) });
         }
 
         private static void Add(ItemDef def)

@@ -17,6 +17,7 @@ namespace PubgClone
         public NetworkVariable<int> Ammo9 = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<int> Bandages = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<int> FirstAids = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<int> Grenades = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<int> ActiveSlot = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private PlayerNet _player;
@@ -86,6 +87,9 @@ namespace PubgClone
                 case ItemKind.Med:
                     if (itemId == ItemIds.Bandage) Bandages.Value = Mathf.Min(8, Bandages.Value + amount);
                     else FirstAids.Value = Mathf.Min(4, FirstAids.Value + amount);
+                    return true;
+                case ItemKind.Grenade:
+                    Grenades.Value = Mathf.Min(4, Grenades.Value + amount);
                     return true;
                 case ItemKind.Helmet:
                     if (_player != null && def.Tier > _player.HelmetTier.Value)

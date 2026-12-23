@@ -64,12 +64,22 @@ namespace PubgClone
         private void Update()
         {
             if (!IsLocalPlayer()) return;
-            if (_player == null || !_player.IsAlive) return;
+            if (_player == null || !_player.IsAlive)
+            {
+                if (_cam != null) _cam.AdsFovOverride = -1f;
+                return;
+            }
 
             RefreshVisual();
 
             var def = Items.Get(_inv.ActiveWeaponId);
-            if (def == null) { _cam.IsAiming = false; _motor.IsAds = false; return; }
+            if (def == null)
+            {
+                _cam.IsAiming = false;
+                _motor.IsAds = false;
+                _cam.AdsFovOverride = -1f;
+                return;
+            }
 
             if (_cooldown > 0f) _cooldown -= Time.deltaTime;
             if (_reloadTimer > 0f)
@@ -81,6 +91,7 @@ namespace PubgClone
             bool ads = InputHub.AdsHeld && !IsReloading;
             _cam.IsAiming = ads;
             _motor.IsAds = ads;
+            _cam.AdsFovOverride = ads && _inv.ActiveWeaponId == ItemIds.Bolt98 ? 28f : -1f;
 
             _spread = Mathf.MoveTowards(_spread, ads ? def.SpreadDeg * 0.35f : def.SpreadDeg, Time.deltaTime * (ads ? 9f : 6f));
 
