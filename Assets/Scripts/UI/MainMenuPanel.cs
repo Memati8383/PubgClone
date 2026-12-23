@@ -397,7 +397,8 @@ namespace PubgClone
 
         private void BuildStats()
         {
-            Vector2 br = Vector2.zero;
+            // Sag alt: anchor (1,0). (0,0) kartı sol kenardan dışarı atıp AYARLAR'ın üstüne bindiriyordu.
+            Vector2 br = new Vector2(1f, 0f);
 
             Image card = UIBuild.Img("StatsCard", Root, CardFill);
             card.sprite = _rounded;
