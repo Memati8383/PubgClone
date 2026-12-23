@@ -212,8 +212,7 @@ namespace PubgClone
             var flight = FlightController.Instance;
             if (flight != null && flight.Active.Value)
             {
-                int index = _spawnCursor++;
-                return flight.CurrentPosition + FlightController.SeatOffset(index);
+                return flight.RiderPosition(_spawnCursor++);
             }
 
             var island = IslandGenerator.Instance;

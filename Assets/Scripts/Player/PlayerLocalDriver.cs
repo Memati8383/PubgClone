@@ -34,7 +34,7 @@ namespace PubgClone
 
             if (_visual != null && _cam != null)
             {
-                _visual.SetVisible(!(_cam.FirstPerson && _net.IsAlive));
+                _visual.SetVisible(!(_cam.FirstPerson && _net.IsAlive) && _net.Deploy.Value != PlayerFlight.ModePlane);
             }
 
             if (!_net.IsAlive)

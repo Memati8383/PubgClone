@@ -23,11 +23,52 @@ namespace PubgClone
 
         private void Awake() => Instance = this;
 
+        private Transform _planeRoot;
+        private PlaneVisual _visual;
+
         public override void OnNetworkSpawn()
         {
+            _planeRoot = new GameObject("PlaneRoot").transform;
+            _visual = PlaneVisual.Create(_planeRoot);
+            _planeRoot.gameObject.SetActive(false);
+
             if (!IsServer) return;
             Active.Value = false;
             Elapsed.Value = 0f;
+        }
+
+        public override void OnDestroy()
+        {
+            if (_planeRoot != null) Destroy(_planeRoot.gameObject);
+        }
+
+        private void UpdateVisual()
+        {
+            if (_planeRoot == null) return;
+            bool show = Active.Value;
+            if (_planeRoot.gameObject.activeSelf != show) _planeRoot.gameObject.SetActive(show);
+            if (!show) return;
+
+            Vector3 dir = End.Value - Start.Value;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 0.01f) return;
+            _planeRoot.position = CurrentPosition;
+            _planeRoot.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
+        }
+
+        /// <summary>Where the k-th rider sits: trailing behind the tail, so the plane stays in view.</summary>
+        public Vector3 RiderPosition(int index)
+        {
+            Vector3 forward = End.Value - Start.Value;
+            forward.y = 0f;
+            if (forward.sqrMagnitude < 0.01f) forward = Vector3.forward;
+            forward.Normalize();
+            Vector3 right = Vector3.Cross(Vector3.up, forward);
+
+            float back = 24f + (index % 4) * 1.6f;
+            float side = ((index % 7) - 3) * 1.1f;
+            float up = 2.2f + (index % 3) * 0.9f;
+            return CurrentPosition - forward * back + right * side + Vector3.up * up;
         }
 
         public void BeginServer(int seed)
@@ -57,13 +98,16 @@ namespace PubgClone
 
         private void Update()
         {
-            if (!IsServer || !Active.Value) return;
-            Elapsed.Value += Time.deltaTime;
-            if (Elapsed.Value >= Duration.Value)
+            if (IsServer && Active.Value)
             {
-                Active.Value = false;
-                Elapsed.Value = Duration.Value;
+                Elapsed.Value += Time.deltaTime;
+                if (Elapsed.Value >= Duration.Value)
+                {
+                    Active.Value = false;
+                    Elapsed.Value = Duration.Value;
+                }
             }
+            UpdateVisual();
         }
 
         public Vector3 PositionAt(float seconds)

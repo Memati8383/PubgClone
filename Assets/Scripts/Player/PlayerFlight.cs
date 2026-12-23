@@ -76,11 +76,22 @@ namespace PubgClone
             var flight = FlightController.Instance;
             if (flight == null) return;
 
-            Vector3 pos = flight.CurrentPosition + FlightController.SeatOffset((int)_net.OwnerClientId);
+            Vector3 pos = flight.RiderPosition((int)_net.OwnerClientId);
             SetPosition(pos, keepYaw: true);
 
             if (mine)
             {
+                // Look where the plane is going, so the camera rides behind the tail.
+                Vector3 dir = flight.End.Value - flight.Start.Value;
+                dir.y = 0f;
+                if (dir.sqrMagnitude > 0.01f)
+                {
+                    float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+                    _motor.Yaw = yaw;
+                    var cam = GetComponent<PlayerCamera>();
+                    if (cam != null) cam.SetYaw(yaw);
+                }
+
                 GameAudio.Ensure();
                 if (GameAudio.Instance != null) GameAudio.Instance.SetPlaneVolume(0.55f);
             }
