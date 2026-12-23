@@ -206,3 +206,11 @@ P92 (arms@beretta.fbx), LootCrate (Open Lid.fbx), Soldier (soldier.glb, 23 klip 
 
 Kar98k ayri OBJ parcalari olarak geldi (`model_0..12.obj`); ArtWiring hepsini tek
 kok altinda birlestirir.
+
+## Ekran goruntuleri (guncel)
+
+`docs/screenshots/` — oyunun kendi `-autoshot` turu (masaustu build, 1280x720):
+menu, ucak, serbest dusus, parasut, inis, silahli HUD, mac ortasi.
+
+`docs/screenshots/mobile/` — telefonda (Xiaomi 2201116TG, 2400x1080) alinan kareler:
+`menu.png` yeni PUBG tarzi ana menu (istatistik kartinda TOPLAM MAC 1 gorunuyor).
