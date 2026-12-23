@@ -214,11 +214,17 @@ namespace PubgClone
 
             if (_shader == null)
             {
-                _shader = Shader.Find("Universal Render Pipeline/Lit");
+                // Resources asset first: it drags URP/Lit into the player build.
+                var seeded = Resources.Load<Material>("DefaultLit");
+                if (seeded != null) _shader = seeded.shader;
+                if (_shader == null) _shader = Shader.Find("Universal Render Pipeline/Lit");
                 if (_shader == null) _shader = Shader.Find("Standard");
+                if (_shader == null) _shader = Shader.Find("Sprites/Default");
+                if (_shader == null) _shader = Shader.Find("UI/Default");
             }
 
-            mat = new Material(_shader) { color = color };
+            mat = _shader != null ? new Material(_shader) { color = color } : null;
+            if (mat == null) return null;
             _cache[key] = mat;
             return mat;
         }

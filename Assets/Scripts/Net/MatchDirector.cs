@@ -36,10 +36,53 @@ namespace PubgClone
 
         public override void OnNetworkSpawn()
         {
-            if (!IsServer) return;
+            if (!IsServer)
+            {
+                // Clients build the same island from the same seed; without this the client
+                // spawns a player over an empty void and falls forever.
+                MatchLive.OnValueChanged += OnMatchLiveChangedClient;
+                if (MatchLive.Value) OnMatchLiveChangedClient(false, true);
+                return;
+            }
             // Host path: the scene object spawns as soon as StartHost() lands, so the match
             // starts from here. A frame of slack lets the transport and scene objects settle.
             Invoke(nameof(StartMatchFromBootstrap), 0.25f);
+        }
+
+        private void OnMatchLiveChangedClient(bool previous, bool live)
+        {
+            if (!live || IsServer) return;
+            BuildWorldLocal(SeedValue.Value);
+            StartCoroutine(PlaceLocalPlayerOnGround());
+        }
+
+        /// <summary>Deterministic world build. Same seed, same island, same crates — no payload.</summary>
+        private void BuildWorldLocal(int seed)
+        {
+            var island = IslandGenerator.Instance != null
+                ? IslandGenerator.Instance
+                : new GameObject("Island").AddComponent<IslandGenerator>();
+            island.Generate(seed);
+
+            if (LootSpawner.Instance == null)
+            {
+                new GameObject("LootSpawner").AddComponent<LootSpawner>();
+            }
+            LootSpawner.Instance.SpawnAll(seed, island.LootSpots);
+        }
+
+        private System.Collections.IEnumerator PlaceLocalPlayerOnGround()
+        {
+            float t = 0f;
+            while (t < 6f && LocalPlayer == null) { t += Time.unscaledDeltaTime; yield return null; }
+            if (LocalPlayer == null || LocalPlayer.Motor == null) yield break;
+
+            Vector3 p = LocalPlayer.transform.position;
+            float ground = IslandGenerator.Instance != null ? IslandGenerator.Instance.SampleHeight(p.x, p.z) : 0f;
+            if (p.y < ground - 1f)
+            {
+                LocalPlayer.Motor.Teleport(new Vector3(p.x, ground + 1.6f, p.z), LocalPlayer.Motor.Yaw);
+            }
         }
 
         private void StartMatchFromBootstrap()
@@ -56,6 +99,11 @@ namespace PubgClone
 
             int humans = NetworkManager.ConnectedClientsIds.Count;
             SpawnBotsServer(Mathf.Max(0, GameInfo.MaxPlayers - humans), mode);
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            MatchLive.OnValueChanged -= OnMatchLiveChangedClient;
         }
 
         public void RegisterLocalPlayer(PlayerNet p)

@@ -74,6 +74,7 @@ namespace PubgClone
 
         public override void OnNetworkDespawn()
         {
+            Debug.Log("[Net] despawn " + name + " owner=" + OwnerClientId + " isOwner=" + IsOwner + " bot=" + IsBot.Value + " server=" + IsServer);
             MatchDirector.Instance?.UnregisterPlayer(this);
         }
 

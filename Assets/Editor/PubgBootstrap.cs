@@ -32,11 +32,26 @@ namespace PubgClone.EditorTools
             Debug.Log("[PubgBootstrap] android build: " + report.summary.result + " " + report.summary.totalSize);
         }
 
+        [MenuItem("PubgClone/Build Windows Client")]
+        public static void BuildWindows()
+        {
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = "Builds/Windows/PubgClone.exe",
+                target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            Debug.Log("[PubgBootstrap] windows build: " + report.summary.result);
+        }
+
         [MenuItem("PubgClone/Bootstrap Project")]
         public static void Run()
         {
             EnsureLayers();
             EnsureFolders();
+            EnsureDefaultMaterial();
             var playerPrefab = BuildPlayerPrefab();
             BuildScene(playerPrefab);
             AssetDatabase.SaveAssets();
@@ -71,6 +86,21 @@ namespace PubgClone.EditorTools
             if (layers == null || index >= layers.arraySize) return;
             var element = layers.GetArrayElementAtIndex(index);
             if (element.stringValue != name) element.stringValue = name;
+        }
+
+        // A material asset in Resources keeps URP/Lit inside the player build. Shader.Find alone
+        // returns null in a built player when no asset references the shader.
+        private static void EnsureDefaultMaterial()
+        {
+            const string path = "Assets/Resources/DefaultLit.mat";
+            if (AssetDatabase.LoadAssetAtPath<Material>(path) != null) return;
+
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) shader = Shader.Find("Standard");
+            if (shader == null) { Debug.LogError("[PubgBootstrap] lit shader bulunamadi"); return; }
+
+            var mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, path);
         }
 
         private static void EnsureFolders()

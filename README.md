@@ -100,3 +100,25 @@ hareket, kamera, envanter, balistik, zirh, zone, botlar, UI, mac sonu.
 Kapsanan basliklar: A mac kurulumu (11) · B dunya (11) · C hareket (8) ·
 D kamera (5) · E envanter/loot (13) · F savas (8) · G zone (9) · H botlar (5) ·
 I UI (7) · J mac sonu (4).
+
+## Cevrimici test (Relay + Lobby)
+
+Iki proses gerekir:
+
+```
+# 1) Host — editor (menude PubgClone/Auto Test degil, asagidaki exec)
+npx unity-mcp-cli exec 'UnityEngine.PlayerPrefs.SetInt(PubgClone.OnlineProbe.FlagKey,1); UnityEngine.PlayerPrefs.Save(); UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/Match.unity"); UnityEditor.EditorApplication.isPlaying = true; "host"'
+
+# 2) Istemci — ayri proses (Windows build)
+builds/Windows/PubgClone.exe -onlineclient <KOD> -batchmode -nographics -logFile client.log
+```
+
+Kod `Logs/relay_code.txt` dosyasina yazilir. Sonuclar:
+host -> `Logs/onlinetest.txt`, istemci -> `Builds/Windows/Logs/onlinetest.txt`.
+
+Kapsam: anonim giris, Relay allocation + katilim kodu, Lobby kaydi ve oda listesinde
+gorunme, istemci baglantisi, iki insan + botlar, istemcide deterministik ada + loot,
+oyuncunun zeminde dogmasi.
+
+Not: `ProjectSettings.asset` icinde `cloudEnabled: 1` olmali; `Assets/Resources/DefaultLit.mat`
+URP/Lit shader'ini oyuncu build'ine tasir (yoksa build'de `Shader.Find` null doner).
