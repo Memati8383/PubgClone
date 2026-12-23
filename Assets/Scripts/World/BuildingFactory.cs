@@ -330,7 +330,8 @@ namespace PubgClone
         private static Material GetBuildingMaterial()
         {
             if (_material != null) return _material;
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            Material seeded = Resources.Load<Material>("DefaultLit");
+            Shader shader = seeded != null ? seeded.shader : Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null || !shader.isSupported) shader = Shader.Find("Standard");
             if (shader == null || !shader.isSupported) shader = Shader.Find("Sprites/Default");
             if (shader == null) return null;

@@ -151,7 +151,7 @@ namespace PubgClone
                 dir = aim * Quaternion.Euler(RandomCone(), RandomCone(), 0f) * Vector3.forward;
             }
 
-            ProjectileSystem.Instance.Fire(origin, dir, def, _player, _player.OwnerClientId == 0 ? 0 : (int)_player.OwnerClientId);
+            ProjectileSystem.Instance.Fire(origin, dir, def, _player, _player.NetId);
 
             // Recoil kicks the real aim, so the player has to pull back down.
             float adsScale = _cam.IsAiming ? 0.72f : 1f;

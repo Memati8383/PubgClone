@@ -200,7 +200,8 @@ namespace PubgClone
         {
             if (_litShader == null)
             {
-                _litShader = Shader.Find("Universal Render Pipeline/Lit");
+                Material seeded = Resources.Load<Material>("DefaultLit");
+                _litShader = seeded != null ? seeded.shader : Shader.Find("Universal Render Pipeline/Lit");
                 if (_litShader == null) _litShader = Shader.Find("Standard");
             }
             return _litShader;

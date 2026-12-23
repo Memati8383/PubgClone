@@ -126,9 +126,14 @@ namespace PubgClone
             if (IsServer) AliveCount.Value = CountAlive();
         }
 
-        public PlayerNet Find(int clientId)
+        public PlayerNet Find(int instigatorId)
         {
-            return _byId.TryGetValue(clientId, out var p) ? p : null;
+            if (_byId.TryGetValue(instigatorId, out var p)) return p;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i] != null && Players[i].NetId == instigatorId) return Players[i];
+            }
+            return null;
         }
 
         private int CountAlive()

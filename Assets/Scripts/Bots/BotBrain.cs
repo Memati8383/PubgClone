@@ -74,7 +74,15 @@ namespace PubgClone
                 Vector3 p = transform.position;
                 p.x = Mathf.Clamp(p.x, -half, half);
                 p.z = Mathf.Clamp(p.z, -half, half);
-                p.y = (island != null ? island.SampleHeight(p.x, p.z) : 0f) + 1.6f;
+                float h = island != null ? island.SampleHeight(p.x, p.z) : 0f;
+                if (h < 5f)
+                {
+                    // Suya inen bot: adanin ortasina cek, orada zemin var.
+                    p.x = Random.Range(-60f, 60f);
+                    p.z = Random.Range(-60f, 60f);
+                    h = island != null ? island.SampleHeight(p.x, p.z) : 10f;
+                }
+                p.y = h + 1.6f;
                 _motor.Teleport(p, _motor.Yaw);
                 _airTime = 0f;
                 _recovered = false;
@@ -234,7 +242,7 @@ namespace PubgClone
             ProjectileSystem.Ensure();
             if (ProjectileSystem.Instance != null)
             {
-                ProjectileSystem.Instance.Fire(eye + aim * 0.5f, aim, def, _net, (int)_net.OwnerClientId);
+                ProjectileSystem.Instance.Fire(eye + aim * 0.5f, aim, def, _net, _net.NetId);
             }
             _inv.ConsumeAmmoServerRpc();
 

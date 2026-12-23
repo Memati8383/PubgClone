@@ -52,6 +52,7 @@ namespace PubgClone.EditorTools
             EnsureLayers();
             EnsureFolders();
             EnsureDefaultMaterial();
+            EnsureTerrainMaterial();
             var playerPrefab = BuildPlayerPrefab();
             BuildScene(playerPrefab);
             AssetDatabase.SaveAssets();
@@ -98,6 +99,21 @@ namespace PubgClone.EditorTools
             var shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null) shader = Shader.Find("Standard");
             if (shader == null) { Debug.LogError("[PubgBootstrap] lit shader bulunamadi"); return; }
+
+            var mat = new Material(shader);
+            AssetDatabase.CreateAsset(mat, path);
+        }
+
+        // Same trick for the terrain shader: URP Terrain/Lit is only kept in the build when an
+        // asset in Resources references it.
+        private static void EnsureTerrainMaterial()
+        {
+            const string path = "Assets/Resources/DefaultTerrain.mat";
+            if (AssetDatabase.LoadAssetAtPath<Material>(path) != null) return;
+
+            var shader = Shader.Find("Universal Render Pipeline/Terrain/Lit");
+            if (shader == null) shader = Shader.Find("Nature/Terrain/Diffuse");
+            if (shader == null) { Debug.LogError("[PubgBootstrap] terrain shader bulunamadi"); return; }
 
             var mat = new Material(shader);
             AssetDatabase.CreateAsset(mat, path);

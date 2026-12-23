@@ -87,7 +87,10 @@ namespace PubgClone
 
             // Jumping is only allowed over the island: deploying past the map edge drops a
             // player into empty water with nothing to land on.
-            bool overIsland = Mathf.Abs(pos.x) <= 470f && Mathf.Abs(pos.z) <= 470f;
+            // Over land, not just inside the map bounds: a drop over the shallow sea lands a
+            // bot in water with nothing to walk on.
+            float groundHere = IslandGenerator.Instance != null ? IslandGenerator.Instance.SampleHeight(pos.x, pos.z) : 10f;
+            bool overIsland = Mathf.Abs(pos.x) <= 470f && Mathf.Abs(pos.z) <= 470f && groundHere > 5f;
 
             if (mine)
             {

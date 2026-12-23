@@ -62,7 +62,7 @@ namespace PubgClone
                 UIBuild.Place(UIBuild.Node("ViewButton", root), br, br, new Vector2(colA, row0), btn), UIBuild.ButtonBg, UIBuild.White);
             MakeTap(root, "JumpButton", "ZIPLA", () => InputHub.Press(4),
                 UIBuild.Place(UIBuild.Node("JumpButton", root), br, br, new Vector2(colA, row1), btn), UIBuild.ButtonBg, UIBuild.White);
-            MakeTap(root, "ReloadButton", "SARJOR", () => InputHub.Press(5),
+            MakeTap(root, "ReloadButton", "SARJ", () => InputHub.Press(5),
                 UIBuild.Place(UIBuild.Node("ReloadButton", root), br, br, new Vector2(colB, row1), btn), UIBuild.ButtonBg, UIBuild.White);
             MakeTap(root, "InteractButton", "AL", () => InputHub.Press(6),
                 UIBuild.Place(UIBuild.Node("InteractButton", root), br, br, new Vector2(colA, row2), btn), UIBuild.ButtonBg, UIBuild.White);
@@ -112,7 +112,7 @@ namespace PubgClone
             var hold = rt.gameObject.AddComponent<HoldButton>();
             hold.Init(action);
             _holds.Add(hold);
-            Text t = UIBuild.Label("Label", rt, label, 24, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Text t = UIBuild.Label("Label", rt, label, 20, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
             UIBuild.Stretch(t.rectTransform, 6f, 4f, 6f, 4f);
         }
 
@@ -123,7 +123,7 @@ namespace PubgClone
             img.raycastTarget = true;
             var tap = rt.gameObject.AddComponent<TapButton>();
             tap.Init(onTap);
-            Text t = UIBuild.Label("Label", rt, label, 24, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Text t = UIBuild.Label("Label", rt, label, 20, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
             UIBuild.Stretch(t.rectTransform, 6f, 4f, 6f, 4f);
         }
 

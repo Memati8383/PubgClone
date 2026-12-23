@@ -33,6 +33,9 @@ namespace PubgClone
 
         public bool IsAlive => Health.Value > 0f;
         public bool IsLocalOwner => IsOwner;
+
+        /// <summary>Stable per-object id. OwnerClientId is 0 for every bot, so it cannot tell them apart.</summary>
+        public int NetId => (int)NetworkObjectId;
         public bool IsFirstPerson => Cam != null && Cam.FirstPerson;
 
         private float _lastDamageTime;

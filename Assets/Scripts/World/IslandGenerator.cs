@@ -139,6 +139,8 @@ namespace PubgClone
             _terrain = null;
             DestroyTracked(_terrainData);
             _terrainData = null;
+            DestroyTracked(_terrainLayer);
+            _terrainLayer = null;
 
             Pois.Clear();
             SpawnPoints.Clear();
@@ -247,6 +249,11 @@ namespace PubgClone
             data.heightmapResolution = HeightmapResolution;
             data.size = new Vector3(GameInfo.MapSizeMeters, TerrainHeight, GameInfo.MapSizeMeters);
             data.SetHeights(0, 0, heights);
+
+            // Without a terrain layer the URP terrain shader has nothing to sample and the whole
+            // island renders blown-out white in a player build. One procedural grass layer fixes it.
+            _terrainLayer = CreateTerrainLayer();
+            data.terrainLayers = new[] { _terrainLayer };
             _terrainData = data;
 
             GameObject go = Terrain.CreateTerrainGameObject(data);
@@ -259,7 +266,12 @@ namespace PubgClone
             Terrain terrain = go.GetComponent<Terrain>();
             if (terrain == null) terrain = go.AddComponent<Terrain>();
             terrain.terrainData = data;
-            if (terrain.materialTemplate == null)
+            // In a player build the default template is Hidden/InternalErrorShader, not null,
+            // so a plain null check never replaces it and the whole island renders magenta.
+            string currentShader = terrain.materialTemplate != null && terrain.materialTemplate.shader != null
+                ? terrain.materialTemplate.shader.name
+                : "";
+            if (terrain.materialTemplate == null || currentShader.Contains("InternalError"))
             {
                 Material terrainMat = CreateTerrainMaterial();
                 if (terrainMat != null)
@@ -275,9 +287,36 @@ namespace PubgClone
             _terrain = terrain;
         }
 
+        private TerrainLayer _terrainLayer;
+
+        private static TerrainLayer CreateTerrainLayer()
+        {
+            var tex = new Texture2D(16, 16, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, name = "TerrainGrass" };
+            var px = new Color[256];
+            for (int i = 0; i < 256; i++)
+            {
+                float n = Mathf.PerlinNoise((i % 16) * 0.37f, (i / 16) * 0.37f);
+                px[i] = Color.Lerp(new Color(0.20f, 0.30f, 0.14f), new Color(0.34f, 0.45f, 0.21f), n);
+            }
+            tex.SetPixels(px);
+            tex.Apply();
+
+            return new TerrainLayer
+            {
+                diffuseTexture = tex,
+                tileSize = new Vector2(14f, 14f),
+                diffuseRemapMin = Vector4.zero,
+                diffuseRemapMax = Vector4.one,
+            };
+        }
+
         private static Material CreateTerrainMaterial()
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Terrain/Lit");
+            // Resources asset pins the terrain shader into the player build; Shader.Find alone
+            // returns null there and the whole island turns magenta.
+            Material seeded = Resources.Load<Material>("DefaultTerrain");
+            Shader shader = seeded != null ? seeded.shader : null;
+            if (shader == null || !shader.isSupported) shader = Shader.Find("Universal Render Pipeline/Terrain/Lit");
             if (shader == null || !shader.isSupported) shader = Shader.Find("Nature/Terrain/Diffuse");
             if (shader == null || !shader.isSupported) return null;
             Material material = new Material(shader) { name = "IslandTerrain" };
