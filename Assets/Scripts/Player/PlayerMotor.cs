@@ -1,0 +1,138 @@
+using UnityEngine;
+
+namespace PubgClone
+{
+    [RequireComponent(typeof(CharacterController))]
+    public class PlayerMotor : MonoBehaviour
+    {
+        public const float WalkSpeed = 4.4f;
+        public const float SprintSpeed = 6.3f;
+        public const float CrouchSpeed = 2.3f;
+        public const float ProneSpeed = 1.3f;
+        public const float AdsSpeed = 3.0f;
+        public const float JumpHeight = 1.15f;
+        public const float Gravity = -19f;
+
+        private CharacterController _cc;
+        private float _verticalVelocity;
+        private float _stepTimer;
+        private bool _proneEdge;
+
+        public bool IsGrounded => _cc != null && _cc.isGrounded;
+        public bool IsSprinting { get; private set; }
+        public bool IsCrouching { get; private set; }
+        public bool IsProne { get; private set; }
+        public bool IsAds { get; set; }
+        public float Yaw { get; set; }
+
+        // Stance heights for the controller + camera.
+        public float EyeHeight => IsProne ? 0.45f : IsCrouching ? 1.05f : 1.62f;
+        public float StanceHeight => IsProne ? 0.7f : IsCrouching ? 1.2f : 1.8f;
+
+        private void Awake()
+        {
+            _cc = GetComponent<CharacterController>();
+            _cc.height = 1.8f;
+            _cc.radius = 0.32f;
+            _cc.center = new Vector3(0f, 0.9f, 0f);
+            _cc.stepOffset = 0.35f;
+            _cc.slopeLimit = 50f;
+        }
+
+        public void Tick(float dt)
+        {
+            if (_cc == null) return;
+            if (!_cc.enabled) return;
+
+            Vector2 move = InputHub.Move;
+
+            if (InputHub.ProneHeld && !_proneEdge)
+            {
+                IsProne = !IsProne;
+            }
+            _proneEdge = InputHub.ProneHeld;
+
+            IsCrouching = InputHub.CrouchHeld && !IsProne;
+
+            IsSprinting = InputHub.SprintHeld && move.y > 0.5f && !IsCrouching && !IsProne && !IsAds;
+
+            Step(move, dt, InputHub.JumpPressed);
+        }
+
+        /// <summary>Bot drive path: no input hub, same locomotion rules.</summary>
+        public void TickBot(Vector2 move, bool sprint, float dt)
+        {
+            IsProne = false;
+            IsCrouching = false;
+            IsSprinting = sprint && move.y > 0.5f;
+            Step(move, dt, false);
+        }
+
+        private void Step(Vector2 move, float dt, bool jump)
+        {
+
+            float height = StanceHeight;
+            if (Mathf.Abs(_cc.height - height) > 0.01f)
+            {
+                _cc.height = Mathf.MoveTowards(_cc.height, height, 4f * dt);
+                _cc.center = new Vector3(0f, _cc.height * 0.5f, 0f);
+            }
+
+            float speed = WalkSpeed;
+            if (IsProne) speed = ProneSpeed;
+            else if (IsCrouching) speed = CrouchSpeed;
+            else if (IsAds) speed = AdsSpeed;
+            else if (IsSprinting) speed = SprintSpeed;
+
+            Quaternion rot = Quaternion.Euler(0f, Yaw, 0f);
+            Vector3 wish = rot * new Vector3(move.x, 0f, move.y);
+            Vector3 planar = wish * speed;
+
+            if (_cc.isGrounded)
+            {
+                _verticalVelocity = -2f;
+                if (jump && !IsProne && !IsCrouching)
+                {
+                    _verticalVelocity = Mathf.Sqrt(JumpHeight * -2f * Gravity);
+                }
+            }
+            else
+            {
+                _verticalVelocity += Gravity * dt;
+            }
+
+            Vector3 velocity = planar + Vector3.up * _verticalVelocity;
+            _cc.Move(velocity * dt);
+
+            // Footstep cadence scales with actual horizontal speed.
+            if (_cc.isGrounded && planar.sqrMagnitude > 0.5f)
+            {
+                _stepTimer -= dt * (speed / WalkSpeed);
+                if (_stepTimer <= 0f)
+                {
+                    _stepTimer = IsSprinting ? 0.32f : 0.5f;
+                    GameAudio.Ensure();
+                    if (GameAudio.Instance != null)
+                    {
+                        bool loud = !IsCrouching && !IsProne;
+                        GameAudio.Instance.PlayFootstep(transform.position, loud ? 0.5f : 0.16f);
+                    }
+                }
+            }
+            else
+            {
+                _stepTimer = Mathf.Min(_stepTimer, 0.2f);
+            }
+        }
+
+        public void Teleport(Vector3 position, float yaw)
+        {
+            _cc.enabled = false;
+            transform.position = position;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            Yaw = yaw;
+            _verticalVelocity = 0f;
+            _cc.enabled = true;
+        }
+    }
+}

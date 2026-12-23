@@ -1,0 +1,52 @@
+using UnityEngine;
+
+namespace PubgClone
+{
+    /// <summary>
+    /// The single place where the local player's frame runs in a fixed order: poll input, aim the
+    /// camera, then move the body. One poll per frame, one order, no race between modules.
+    /// </summary>
+    public class PlayerLocalDriver : MonoBehaviour
+    {
+        private PlayerNet _net;
+        private PlayerMotor _motor;
+        private PlayerCamera _cam;
+        private CharacterVisual _visual;
+
+        private void Awake()
+        {
+            _net = GetComponent<PlayerNet>();
+            _motor = GetComponent<PlayerMotor>();
+            _cam = GetComponent<PlayerCamera>();
+            _visual = GetComponent<CharacterVisual>();
+        }
+
+        private void Update()
+        {
+            if (_net == null || !_net.IsOwner) return;
+            if (_net.IsBot.Value) return;
+
+            InputHub.Poll();
+
+            if (_cam != null && _cam.Cam == null)
+            {
+                _cam.Bind(Camera.main);
+            }
+
+            if (_visual != null && _cam != null)
+            {
+                _visual.SetVisible(!(_cam.FirstPerson && _net.IsAlive));
+            }
+
+            if (!_net.IsAlive)
+            {
+                if (_cam != null) _cam.Apply(_motor);
+                return;
+            }
+
+            float dt = Time.deltaTime;
+            if (_cam != null) { _cam.Tick(dt, _motor); _motor.Yaw = _cam.YawDeg; }
+            _motor.Tick(dt);
+        }
+    }
+}

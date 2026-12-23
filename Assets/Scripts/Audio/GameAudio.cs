@@ -1,0 +1,465 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace PubgClone
+{
+    /// <summary>
+    /// Central sound player. Every clip is synthesised at runtime (no wav/mp3 assets),
+    /// one-shot 3D sounds run through a fixed pooled AudioSource ring, and wind / zone hum
+    /// are two dedicated looping 2D sources.
+    /// </summary>
+    public class GameAudio : MonoBehaviour
+    {
+        private const int SampleRate = 44100;
+        private const int PoolSize = 10;
+        private const float PoolMinDistance = 1.5f;
+        private const float PoolMaxDistance = 120f;
+
+        public static GameAudio Instance { get; private set; }
+
+        private static AudioClip _gunshotClip;
+        private static AudioClip _gunshotBoltClip;
+        private static AudioClip _footstepClip;
+        private static AudioClip _hitClip;
+        private static AudioClip _reloadClip;
+        private static AudioClip _uiClip;
+        private static AudioClip _zoneWarningClip;
+        private static AudioClip _windClip;
+        private static AudioClip _zoneHumClip;
+
+        private readonly List<AudioSource> _pool = new List<AudioSource>(PoolSize);
+        private int _poolCursor;
+        private AudioSource _oneShot2D;
+        private AudioSource _windSource;
+        private AudioSource _zoneHumSource;
+        private float _windVolume;
+        private float _zoneHumVolume;
+        private bool _initialized;
+
+        /// <summary>Find the scene's GameAudio or create one. Safe to call every frame.</summary>
+        public static void Ensure()
+        {
+            if (Instance != null) return;
+
+            var existing = Object.FindAnyObjectByType<GameAudio>();
+            if (existing != null)
+            {
+                Instance = existing;
+                existing.Init();
+                return;
+            }
+
+            var go = new GameObject("GameAudio");
+            go.AddComponent<GameAudio>();
+        }
+
+        private void Awake()
+        {
+            if (Instance != null && Instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            Instance = this;
+            DontDestroyOnLoad(gameObject);
+            Init();
+        }
+
+        private void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        public void PlayGunshot(Vector3 pos, float volume, bool isBolt)
+        {
+            if (!_initialized) Init();
+            AudioClip clip = isBolt ? _gunshotBoltClip : _gunshotClip;
+            float pitch = isBolt ? Random.Range(0.94f, 1.02f) : Random.Range(0.95f, 1.05f);
+            PlayAt(pos, clip, volume, pitch);
+        }
+
+        public void PlayFootstep(Vector3 pos, float volume)
+        {
+            if (!_initialized) Init();
+            PlayAt(pos, _footstepClip, volume, Random.Range(0.92f, 1.08f));
+        }
+
+        public void PlayHit(Vector3 pos)
+        {
+            if (!_initialized) Init();
+            PlayAt(pos, _hitClip, 0.9f, Random.Range(0.95f, 1.05f));
+        }
+
+        public void PlayReload(Vector3 pos)
+        {
+            if (!_initialized) Init();
+            PlayAt(pos, _reloadClip, 0.85f, Random.Range(0.97f, 1.03f));
+        }
+
+        public void PlayUi()
+        {
+            if (!_initialized) Init();
+            if (_oneShot2D != null && _uiClip != null) _oneShot2D.PlayOneShot(_uiClip, 0.7f);
+        }
+
+        public void PlayZoneWarning()
+        {
+            if (!_initialized) Init();
+            if (_oneShot2D != null && _zoneWarningClip != null) _oneShot2D.PlayOneShot(_zoneWarningClip, 0.85f);
+        }
+
+        public void SetWindVolume(float v01)
+        {
+            _windVolume = Mathf.Clamp01(v01);
+            if (_windSource != null) _windSource.volume = _windVolume;
+        }
+
+        public void SetZoneHumVolume(float v01)
+        {
+            _zoneHumVolume = Mathf.Clamp01(v01);
+            if (_zoneHumSource != null) _zoneHumSource.volume = _zoneHumVolume;
+        }
+
+        private void Init()
+        {
+            if (_initialized) return;
+            _initialized = true;
+
+            EnsureClips();
+            BuildPool();
+            BuildOneShotAndLoops();
+        }
+
+        private void BuildPool()
+        {
+            for (int i = 0; i < PoolSize; i++)
+            {
+                var child = new GameObject("Pooled3D_" + i);
+                child.transform.SetParent(transform, false);
+                var src = child.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                src.loop = false;
+                src.spatialBlend = 1f;
+                src.rolloffMode = AudioRolloffMode.Logarithmic;
+                src.minDistance = PoolMinDistance;
+                src.maxDistance = PoolMaxDistance;
+                src.dopplerLevel = 0f;
+                src.volume = 1f;
+                _pool.Add(src);
+            }
+        }
+
+        private void BuildOneShotAndLoops()
+        {
+            var oneShotGo = new GameObject("OneShot2D");
+            oneShotGo.transform.SetParent(transform, false);
+            _oneShot2D = oneShotGo.AddComponent<AudioSource>();
+            _oneShot2D.playOnAwake = false;
+            _oneShot2D.loop = false;
+            _oneShot2D.spatialBlend = 0f;
+            _oneShot2D.volume = 1f;
+
+            _windSource = CreateLoopSource("WindLoop", _windClip, _windVolume);
+            _zoneHumSource = CreateLoopSource("ZoneHumLoop", _zoneHumClip, _zoneHumVolume);
+        }
+
+        private AudioSource CreateLoopSource(string name, AudioClip clip, float volume)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(transform, false);
+            var src = go.AddComponent<AudioSource>();
+            src.playOnAwake = false;
+            src.loop = true;
+            src.spatialBlend = 0f;
+            src.clip = clip;
+            src.volume = Mathf.Clamp01(volume);
+            if (clip != null) src.Play();
+            return src;
+        }
+
+        private void PlayAt(Vector3 pos, AudioClip clip, float volume, float pitch)
+        {
+            if (clip == null || _pool.Count == 0) return;
+            float v = Mathf.Clamp01(volume);
+            if (v <= 0f) return;
+
+            // Ring buffer: the next slot is always the oldest started source.
+            var src = _pool[_poolCursor];
+            _poolCursor++;
+            if (_poolCursor >= _pool.Count) _poolCursor = 0;
+
+            src.transform.position = pos;
+            if (src.clip != clip) src.clip = clip;
+            src.volume = v;
+            src.pitch = pitch;
+            src.Play();
+        }
+
+        // ---------------------------------------------------------------- clip cache
+
+        private static void EnsureClips()
+        {
+            if (_gunshotClip == null) _gunshotClip = BuildGunshot("Gunshot", 0.38f, 0.050f, 170f, 60f, 0.075f, 0.85f, 1337);
+            if (_gunshotBoltClip == null) _gunshotBoltClip = BuildGunshot("GunshotBolt", 0.65f, 0.110f, 145f, 42f, 0.140f, 1.00f, 7331);
+            if (_footstepClip == null) _footstepClip = BuildFootstep();
+            if (_hitClip == null) _hitClip = BuildHit();
+            if (_reloadClip == null) _reloadClip = BuildReload();
+            if (_uiClip == null) _uiClip = BuildUi();
+            if (_zoneWarningClip == null) _zoneWarningClip = BuildZoneWarning();
+            if (_windClip == null) _windClip = BuildWind();
+            if (_zoneHumClip == null) _zoneHumClip = BuildZoneHum();
+        }
+
+        // ---------------------------------------------------------------- synthesis
+
+        private static AudioClip BuildGunshot(string name, float duration, float noiseTau,
+            float thumpStart, float thumpEnd, float thumpTau, float thumpAmp, int seed)
+        {
+            int n = (int)(duration * SampleRate);
+            var data = new float[n];
+            var rng = new System.Random(seed);
+            float lp = 0f;
+            float phase = 0f;
+            float sweepTime = duration * 0.5f;
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += 0.35f * (white - lp);
+
+                float noiseEnv = Mathf.Exp(-t / noiseTau);
+                float crackEnv = Mathf.Exp(-t / 0.004f);
+
+                float freq = Mathf.Lerp(thumpStart, thumpEnd, Mathf.Clamp01(t / sweepTime));
+                phase += 2f * Mathf.PI * freq / SampleRate;
+                float thump = Mathf.Sin(phase) * Mathf.Exp(-t / thumpTau) * thumpAmp;
+
+                data[i] = lp * noiseEnv * 0.9f + white * crackEnv * 0.5f * thumpAmp + thump;
+            }
+
+            Normalize(data, 0.95f);
+            FadeEdges(data, 32, 256);
+            return MakeClip(name, data);
+        }
+
+        private static AudioClip BuildFootstep()
+        {
+            int n = (int)(0.14f * SampleRate);
+            var data = new float[n];
+            var rng = new System.Random(4242);
+            float lp = 0f;
+            float phase = 0f;
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += 0.30f * (white - lp);
+                phase += 2f * Mathf.PI * 150f / SampleRate;
+                data[i] = lp * Mathf.Exp(-t / 0.020f) * 1.1f
+                        + Mathf.Sin(phase) * Mathf.Exp(-t / 0.012f) * 0.45f;
+            }
+
+            Normalize(data, 0.80f);
+            FadeEdges(data, 16, 128);
+            return MakeClip("Footstep", data);
+        }
+
+        private static AudioClip BuildHit()
+        {
+            int n = (int)(0.26f * SampleRate);
+            var data = new float[n];
+            var rng = new System.Random(9001);
+            float lp = 0f;
+            float phase = 0f;
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += 0.18f * (white - lp);
+                phase += 2f * Mathf.PI * 92f / SampleRate;
+                data[i] = Mathf.Sin(phase) * Mathf.Exp(-t / 0.060f)
+                        + lp * Mathf.Exp(-t / 0.012f) * 0.50f;
+            }
+
+            Normalize(data, 0.90f);
+            FadeEdges(data, 16, 256);
+            return MakeClip("Hit", data);
+        }
+
+        private static AudioClip BuildReload()
+        {
+            const float duration = 0.56f;
+            int n = (int)(duration * SampleRate);
+            var data = new float[n];
+            var rng = new System.Random(555);
+            float lp = 0f;
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += 0.25f * (white - lp);
+
+                float sample = Click(t, 0.02f, 1250f, white);
+
+                if (t >= 0.10f && t <= 0.26f)
+                {
+                    float u = (t - 0.10f) / 0.16f;
+                    sample += lp * Mathf.Sin(Mathf.PI * u) * 0.25f;
+                }
+
+                sample += Click(t, 0.34f, 880f, white);
+                data[i] = sample;
+            }
+
+            Normalize(data, 0.85f);
+            FadeEdges(data, 16, 256);
+            return MakeClip("Reload", data);
+        }
+
+        private static float Click(float t, float start, float freq, float white)
+        {
+            float local = t - start;
+            if (local < 0f || local > 0.05f) return 0f;
+            float env = Mathf.Exp(-local / 0.007f);
+            return white * env * 0.55f
+                 + Mathf.Sin(2f * Mathf.PI * freq * local) * Mathf.Exp(-local / 0.011f) * 0.60f;
+        }
+
+        private static AudioClip BuildUi()
+        {
+            int n = (int)(0.10f * SampleRate);
+            var data = new float[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float env = Mathf.Min(1f, t / 0.004f) * Mathf.Exp(-t / 0.035f);
+                data[i] = (Mathf.Sin(2f * Mathf.PI * 880f * t)
+                         + 0.25f * Mathf.Sin(2f * Mathf.PI * 1760f * t)) * env;
+            }
+
+            Normalize(data, 0.55f);
+            FadeEdges(data, 32, 128);
+            return MakeClip("UiClick", data);
+        }
+
+        private static AudioClip BuildZoneWarning()
+        {
+            const float duration = 0.66f;
+            int n = (int)(duration * SampleRate);
+            var data = new float[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                data[i] = WarningTone(t, 0.00f, 0.28f, 660f)
+                        + WarningTone(t, 0.34f, 0.28f, 440f);
+            }
+
+            Normalize(data, 0.65f);
+            FadeEdges(data, 16, 128);
+            return MakeClip("ZoneWarning", data);
+        }
+
+        private static float WarningTone(float t, float start, float length, float freq)
+        {
+            float local = t - start;
+            if (local < 0f || local > length) return 0f;
+            float window = Mathf.Sin(Mathf.PI * local / length);
+            return (Mathf.Sin(2f * Mathf.PI * freq * local)
+                  + 0.30f * Mathf.Sin(2f * Mathf.PI * freq * 2f * local)) * window * 0.7f;
+        }
+
+        private static AudioClip BuildWind()
+        {
+            const int fade = 4410;
+            const int len = SampleRate * 5 / 2; // 2.5 s loop
+            int total = len + fade;
+            var raw = new float[total];
+            var rng = new System.Random(2025);
+            float lp = 0f;
+            float lp2 = 0f;
+
+            for (int i = 0; i < total; i++)
+            {
+                float white = (float)(rng.NextDouble() * 2.0 - 1.0);
+                lp += 0.045f * (white - lp);
+                lp2 += 0.020f * (lp - lp2);
+                raw[i] = lp2 * 6f + lp * 1.5f;
+            }
+
+            var data = new float[len];
+            for (int i = 0; i < len; i++)
+            {
+                float s = raw[i];
+                if (i < fade)
+                {
+                    // Crossfade the extra tail into the head so the loop point is seamless.
+                    float a = i / (float)fade;
+                    s = raw[i] * a + raw[len + i] * (1f - a);
+                }
+                float lfo = 0.65f + 0.35f * Mathf.Sin(2f * Mathf.PI * 3f * i / len);
+                data[i] = s * lfo;
+            }
+
+            Normalize(data, 0.70f);
+            return MakeClip("WindLoop", data);
+        }
+
+        private static AudioClip BuildZoneHum()
+        {
+            const float duration = 2.0f;
+            int n = (int)(duration * SampleRate);
+            var data = new float[n];
+
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                // All partial frequencies complete an integer number of cycles in 2 s.
+                float drone = 0.45f * Mathf.Sin(2f * Mathf.PI * 55f * t)
+                            + 0.25f * Mathf.Sin(2f * Mathf.PI * 110f * t + 0.6f)
+                            + 0.12f * Mathf.Sin(2f * Mathf.PI * 165f * t + 1.1f);
+                float trem = 0.8f + 0.2f * Mathf.Sin(2f * Mathf.PI * 0.5f * t);
+                data[i] = drone * trem;
+            }
+
+            Normalize(data, 0.60f);
+            return MakeClip("ZoneHumLoop", data);
+        }
+
+        private static AudioClip MakeClip(string name, float[] data)
+        {
+            var clip = AudioClip.Create(name, data.Length, 1, SampleRate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        private static void Normalize(float[] data, float peak)
+        {
+            float max = 0f;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float a = Mathf.Abs(data[i]);
+                if (a > max) max = a;
+            }
+            if (max < 1e-6f) return;
+            float gain = peak / max;
+            for (int i = 0; i < data.Length; i++) data[i] *= gain;
+        }
+
+        private static void FadeEdges(float[] data, int fadeIn, int fadeOut)
+        {
+            int n = data.Length;
+            int fin = Mathf.Min(fadeIn, n);
+            for (int i = 0; i < fin; i++) data[i] *= i / (float)fin;
+
+            int fout = Mathf.Min(fadeOut, n);
+            for (int i = 0; i < fout; i++) data[n - 1 - i] *= i / (float)fout;
+        }
+    }
+}

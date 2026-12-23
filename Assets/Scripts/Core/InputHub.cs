@@ -1,0 +1,128 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace PubgClone
+{
+    /// <summary>
+    /// One input surface for every device. Mobile HUD widgets write the virtual sticks and
+    /// buttons straight into here; keyboard, mouse and gamepad are polled in the same place.
+    /// The player never touches a device API directly.
+    /// </summary>
+    public static class InputHub
+    {
+        public static Vector2 Move;          // x = strafe, y = forward. Magnitude clamped to 1.
+        public static Vector2 Look;          // degrees this frame, already scaled by sensitivity.
+
+        public static bool FireHeld;
+        public static bool AdsHeld;
+        public static bool SprintHeld;
+        public static bool CrouchHeld;
+        public static bool ProneHeld;
+        public static bool LeanLeftHeld;
+        public static bool LeanRightHeld;
+
+        public static bool FirePressed;
+        public static bool JumpPressed;
+        public static bool ReloadPressed;
+        public static bool InteractPressed;
+        public static bool SwitchViewPressed;
+        public static bool HealPressed;
+        public static bool DropPressed;
+
+        public static float Sensitivity = 1f;
+        public static bool GyroEnabled;
+
+        // Virtual stick and button state written by the HUD; cleared every poll.
+        private static Vector2 _stick;
+        private static Vector2 _lookDelta;
+        private static readonly bool[] _held = new bool[8];
+        private static readonly bool[] _pressed = new bool[8];
+
+        public static void SetStick(Vector2 value) => _stick = value;
+
+        /// <summary>Touch look-pad delta in pixels; scaled by Sensitivity at poll time.</summary>
+        public static void AddLook(Vector2 delta) => _lookDelta += delta * (0.12f * Sensitivity);
+
+        public static void SetHeld(int action, bool down) => _held[action] = down;
+        public static void Press(int action) => _pressed[action] = true;
+
+        public static void Reset()
+        {
+            Move = Vector2.zero;
+            Look = Vector2.zero;
+            FireHeld = AdsHeld = SprintHeld = CrouchHeld = ProneHeld = LeanLeftHeld = LeanRightHeld = false;
+            FirePressed = JumpPressed = ReloadPressed = InteractPressed = SwitchViewPressed = HealPressed = DropPressed = false;
+            _stick = Vector2.zero;
+            for (int i = 0; i < _held.Length; i++) { _held[i] = false; _pressed[i] = false; }
+        }
+
+        /// <summary>Call once per frame before the player ticks.</summary>
+        public static void Poll()
+        {
+            Vector2 move = _stick;
+            Vector2 look = Vector2.zero;
+
+            bool fireHeld = _held[0], adsHeld = _held[1], sprintHeld = _held[2], crouchHeld = _held[3];
+            bool jumpPressed = _pressed[4], reloadPressed = _pressed[5], interactPressed = _pressed[6];
+            bool viewPressed = _pressed[7];
+            bool proneHeld = false, leanLeft = false, leanRight = false;
+            bool firePressed = false, healPressed = false, dropPressed = false;
+
+            var kb = Keyboard.current;
+            var mouse = Mouse.current;
+
+            if (kb != null)
+            {
+                float x = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
+                float y = (kb.wKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed ? 1f : 0f);
+                if (x != 0f || y != 0f) move = new Vector2(x, y);
+                if (kb.spaceKey.wasPressedThisFrame) jumpPressed = true;
+                if (kb.rKey.wasPressedThisFrame) reloadPressed = true;
+                if (kb.fKey.wasPressedThisFrame) interactPressed = true;
+                if (kb.vKey.wasPressedThisFrame) viewPressed = true;
+                if (kb.hKey.wasPressedThisFrame) healPressed = true;
+                if (kb.gKey.wasPressedThisFrame) dropPressed = true;
+                sprintHeld |= kb.leftShiftKey.isPressed;
+                crouchHeld |= kb.cKey.isPressed;
+                proneHeld |= kb.zKey.isPressed;
+                leanLeft |= kb.qKey.isPressed;
+                leanRight |= kb.eKey.isPressed;
+            }
+
+            if (mouse != null)
+            {
+                if (mouse.leftButton.isPressed) fireHeld = true;
+                if (mouse.leftButton.wasPressedThisFrame) firePressed = true;
+                if (mouse.rightButton.isPressed) adsHeld = true;
+                Vector2 delta = mouse.delta.ReadValue();
+                look += delta * (0.12f * Sensitivity);
+            }
+
+            // Touch look arrives through the HUD look-pad, which adds into AddLook().
+            look += _lookDelta;
+            _lookDelta = Vector2.zero;
+
+            Move = Vector2.ClampMagnitude(move, 1f);
+            Look = look;
+
+            FireHeld = fireHeld;
+            AdsHeld = adsHeld;
+            SprintHeld = sprintHeld;
+            CrouchHeld = crouchHeld;
+            ProneHeld = proneHeld;
+            LeanLeftHeld = leanLeft;
+            LeanRightHeld = leanRight;
+
+            FirePressed = firePressed;
+            JumpPressed = jumpPressed;
+            ReloadPressed = reloadPressed;
+            InteractPressed = interactPressed;
+            SwitchViewPressed = viewPressed;
+            HealPressed = healPressed;
+            DropPressed = dropPressed;
+
+            for (int i = 0; i < _pressed.Length; i++) _pressed[i] = false;
+        }
+
+    }
+}

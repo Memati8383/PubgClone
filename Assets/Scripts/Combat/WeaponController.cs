@@ -1,0 +1,208 @@
+using UnityEngine;
+
+namespace PubgClone
+{
+    /// <summary>
+    /// Local-owner weapon driver: fire rate, magazine, reload, recoil and ADS. The server keeps
+    /// the ammo numbers in PlayerInventory; this only asks, never decides.
+    /// </summary>
+    public class WeaponController : MonoBehaviour
+    {
+        private PlayerNet _player;
+        private PlayerInventory _inv;
+        private PlayerMotor _motor;
+        private PlayerCamera _cam;
+
+        private float _cooldown;
+        private float _reloadTimer;
+        private float _spread;
+        private GameObject _visual;
+        private ushort _visualWeapon;
+        private Transform _muzzle;
+
+        public float CurrentSpread => _spread;
+        public bool IsReloading => _reloadTimer > 0f;
+
+        private void Awake()
+        {
+            _player = GetComponent<PlayerNet>();
+            _inv = GetComponent<PlayerInventory>();
+            _motor = GetComponent<PlayerMotor>();
+            _cam = GetComponent<PlayerCamera>();
+        }
+
+        private void Update()
+        {
+            if (!IsLocalPlayer()) return;
+            if (_player == null || !_player.IsAlive) return;
+
+            RefreshVisual();
+
+            var def = Items.Get(_inv.ActiveWeaponId);
+            if (def == null) { _cam.IsAiming = false; _motor.IsAds = false; return; }
+
+            if (_cooldown > 0f) _cooldown -= Time.deltaTime;
+            if (_reloadTimer > 0f)
+            {
+                _reloadTimer -= Time.deltaTime;
+                if (_reloadTimer <= 0f) CompleteReload(def);
+            }
+
+            bool ads = InputHub.AdsHeld && !IsReloading;
+            _cam.IsAiming = ads;
+            _motor.IsAds = ads;
+
+            _spread = Mathf.MoveTowards(_spread, ads ? def.SpreadDeg * 0.35f : def.SpreadDeg, Time.deltaTime * (ads ? 9f : 6f));
+
+            if (InputHub.ReloadPressed && !IsReloading && _inv.ActiveMag < def.MagSize) StartReload(def);
+            if (InputHub.DropPressed) _inv.SwitchSlotServerRpc();
+
+            bool wantFire = def.Auto ? InputHub.FireHeld : InputHub.FirePressed;
+            if (wantFire && !IsReloading && _cooldown <= 0f)
+            {
+                if (_inv.ActiveMag > 0) Fire(def);
+                else StartReload(def);
+            }
+        }
+
+        private bool IsLocalPlayer() => _player != null && _player.IsSpawned && _player.IsOwner;
+
+        private void RefreshVisual()
+        {
+            ushort id = _inv.ActiveWeaponId;
+            if (id == _visualWeapon) return;
+            _visualWeapon = id;
+
+            if (_visual != null) Destroy(_visual);
+            _visual = null;
+            _muzzle = null;
+            if (id == ItemIds.None) return;
+
+            Transform hold = _cam != null && _cam.FirstPerson ? _cam.Cam.transform : transform;
+            Vector3 localPos = _cam != null && _cam.FirstPerson ? new Vector3(0.22f, -0.22f, 0.45f) : new Vector3(0.26f, 1.25f, 0.35f);
+            _visual = PlaceholderArt.BuildWeaponVisual(id, hold, localPos, Quaternion.identity);
+            if (_visual != null)
+            {
+                _visual.transform.localPosition = localPos;
+                _visual.transform.localRotation = Quaternion.identity;
+                _muzzle = FindDeep(_visual.transform, "Muzzle") ?? _visual.transform;
+            }
+        }
+
+        private static Transform FindDeep(Transform root, string name)
+        {
+            if (root.name == name) return root;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                var found = FindDeep(root.GetChild(i), name);
+                if (found != null) return found;
+            }
+            return null;
+        }
+
+        private void StartReload(ItemDef def)
+        {
+            if (def == null) return;
+            if (_inv.AmmoFor(def.AmmoId) <= 0 && _inv.ActiveMag > 0) return;
+            _reloadTimer = def.ReloadSeconds;
+            GameAudio.Ensure();
+            if (GameAudio.Instance != null) GameAudio.Instance.PlayReload(transform.position);
+        }
+
+        private void CompleteReload(ItemDef def)
+        {
+            int need = def.MagSize - _inv.ActiveMag;
+            int have = _inv.AmmoFor(def.AmmoId);
+            int take = Mathf.Min(need, have);
+            if (take <= 0) return;
+
+            if (_inv.IsServer)
+            {
+                _inv.ChangeAmmo(def.AmmoId, -take);
+                _inv.SetActiveMag(_inv.ActiveMag + take);
+            }
+            else
+            {
+                _inv.ReloadServerRpc(take);
+            }
+            _reloadTimer = 0f;
+        }
+
+        private void Fire(ItemDef def)
+        {
+            ProjectileSystem.Ensure();
+            if (ProjectileSystem.Instance == null) return;
+
+            _cooldown = 60f / Mathf.Max(1f, def.Rpm);
+
+            Vector3 origin;
+            Vector3 dir;
+            Quaternion aim = _cam.AimRotation;
+
+            if (_cam.FirstPerson && _cam.Cam != null)
+            {
+                origin = _cam.Cam.transform.position + aim * new Vector3(0.12f, -0.1f, 0.3f);
+                dir = aim * Quaternion.Euler(RandomCone(), RandomCone(), 0f) * Vector3.forward;
+            }
+            else
+            {
+                origin = _cam.AimOrigin(_motor);
+                dir = aim * Quaternion.Euler(RandomCone(), RandomCone(), 0f) * Vector3.forward;
+            }
+
+            ProjectileSystem.Instance.Fire(origin, dir, def, _player, _player.OwnerClientId == 0 ? 0 : (int)_player.OwnerClientId);
+
+            // Recoil kicks the real aim, so the player has to pull back down.
+            float adsScale = _cam.IsAiming ? 0.72f : 1f;
+            _cam.Kick(def.RecoilPitch * adsScale, Random.Range(-def.RecoilYaw, def.RecoilYaw) * adsScale);
+            _spread = Mathf.Min(_spread + def.SpreadDeg * 0.9f, def.SpreadDeg * 3.2f);
+
+            if (_muzzle != null) MuzzleFlash(_muzzle.position);
+
+            if (_inv.IsServer)
+            {
+                _inv.SetActiveMag(Mathf.Max(0, _inv.ActiveMag - 1));
+            }
+            else
+            {
+                _inv.ConsumeAmmoServerRpc();
+            }
+
+            GameAudio.Ensure();
+            if (GameAudio.Instance != null) GameAudio.Instance.PlayGunshot(origin, 0.85f, def.Id == ItemIds.Bolt98);
+        }
+
+        private float RandomCone() => Random.Range(-_spread, _spread);
+
+        private void MuzzleFlash(Vector3 pos)
+        {
+            var go = new GameObject("Flash");
+            go.transform.position = pos;
+            var sr = go.AddComponent<SpriteRenderer>();
+            sr.sprite = FlashSprite;
+            sr.color = new Color(1f, 0.85f, 0.4f, 1f);
+            sr.sortingOrder = 120;
+            Destroy(go, 0.04f);
+        }
+
+        private static Sprite _flashSprite;
+        private static Sprite FlashSprite
+        {
+            get
+            {
+                if (_flashSprite != null) return _flashSprite;
+                var tex = new Texture2D(8, 8, TextureFormat.RGBA32, false);
+                var px = new Color[64];
+                for (int i = 0; i < 64; i++)
+                {
+                    float d = Vector2.Distance(new Vector2(i % 8, i / 8), new Vector2(3.5f, 3.5f)) / 4f;
+                    px[i] = new Color(1f, 1f, 1f, Mathf.Clamp01(1f - d));
+                }
+                tex.SetPixels(px);
+                tex.Apply();
+                _flashSprite = Sprite.Create(tex, new Rect(0, 0, 8, 8), new Vector2(0.5f, 0.5f), 8f);
+                return _flashSprite;
+            }
+        }
+    }
+}

@@ -1,0 +1,189 @@
+using Unity.Collections;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace PubgClone
+{
+    /// <summary>
+    /// Network identity for one combatant (human or bot). Health, armour and down state live
+    /// here and are server-written; clients read them and send damage requests.
+    /// </summary>
+    public class PlayerNet : NetworkBehaviour
+    {
+        public const float MaxHealth = 100f;
+        public const float DownBleedPerSecond = 4f;
+
+        public NetworkVariable<float> Health = new NetworkVariable<float>(MaxHealth, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<bool> Down = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<int> TeamId = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<FixedString32Bytes> Nameplate = new NetworkVariable<FixedString32Bytes>(default, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<ArmorTier> HelmetTier = new NetworkVariable<ArmorTier>(ArmorTier.None, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<ArmorTier> VestTier = new NetworkVariable<ArmorTier>(ArmorTier.None, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<float> HelmetDur = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<float> VestDur = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<int> Kills = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<bool> IsBot = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+
+        public PlayerMotor Motor { get; private set; }
+        public PlayerCamera Cam { get; private set; }
+        public PlayerInventory Inventory { get; private set; }
+        public WeaponController Weapon { get; private set; }
+
+        public bool IsAlive => Health.Value > 0f;
+        public bool IsLocalOwner => IsOwner;
+        public bool IsFirstPerson => Cam != null && Cam.FirstPerson;
+
+        private float _lastDamageTime;
+        private bool _effectsBound;
+
+        private void Awake()
+        {
+            Motor = GetComponent<PlayerMotor>();
+            Cam = GetComponent<PlayerCamera>();
+            Inventory = GetComponent<PlayerInventory>();
+            Weapon = GetComponent<WeaponController>();
+
+            // Hitboxes are prefab children; the prefab cannot hold a reference to its own
+            // PlayerNet, so the owner is wired here on every instance.
+            var boxes = GetComponentsInChildren<Hitbox>(true);
+            for (int i = 0; i < boxes.Length; i++)
+            {
+                boxes[i].Bind(this, boxes[i].Zone);
+            }
+        }
+
+        public override void OnNetworkSpawn()
+        {
+            if (IsServer)
+            {
+                Health.Value = MaxHealth;
+            }
+            MatchDirector.Instance?.RegisterPlayer(this);
+
+            if (IsLocalOwner)
+            {
+                if (Cam != null && Cam.Cam == null)
+                {
+                    Cam.Bind(Camera.main);
+                }
+                MatchDirector.Instance?.RegisterLocalPlayer(this);
+            }
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            MatchDirector.Instance?.UnregisterPlayer(this);
+        }
+
+        private void Update()
+        {
+            if (!IsServer) return;
+            if (Down.Value && Health.Value > 0f)
+            {
+                Health.Value = Mathf.Max(1f, Health.Value - DownBleedPerSecond * Time.deltaTime);
+            }
+        }
+
+        /// <summary>Client-side entry point after a local projectile resolves a hit.</summary>
+        public void RequestDamage(in DamageInfo info)
+        {
+            if (IsServer)
+            {
+                ApplyDamageServer(info);
+            }
+            else
+            {
+                TakeDamageServerRpc(info.Amount, info.Zone, info.InstigatorId, info.Point, info.Direction, info.WeaponId);
+            }
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void TakeDamageServerRpc(float amount, HitZone zone, int instigatorId, Vector3 point, Vector3 direction, ushort weaponId)
+        {
+            ApplyDamageServer(new DamageInfo(amount, instigatorId, zone, point, direction, weaponId));
+        }
+
+        public void ApplyDamageServer(in DamageInfo info)
+        {
+            if (!IsServer) return;
+            if (!IsAlive) return;
+
+            float raw = info.Amount;
+            float toHealth = raw;
+
+            if (info.Zone == HitZone.Head && HelmetTier.Value != ArmorTier.None && HelmetDur.Value > 0f)
+            {
+                float absorb = DamageRules.ArmorAbsorption(HelmetTier.Value, true);
+                toHealth = raw * (1f - absorb);
+                HelmetDur.Value -= raw * DamageRules.ArmorWearPerDamage;
+                if (HelmetDur.Value <= 0f) { HelmetDur.Value = 0f; HelmetTier.Value = ArmorTier.None; }
+            }
+            else if (info.Zone == HitZone.Torso && VestTier.Value != ArmorTier.None && VestDur.Value > 0f)
+            {
+                float absorb = DamageRules.ArmorAbsorption(VestTier.Value, false);
+                toHealth = raw * (1f - absorb);
+                VestDur.Value -= raw * DamageRules.ArmorWearPerDamage;
+                if (VestDur.Value <= 0f) { VestDur.Value = 0f; VestTier.Value = ArmorTier.None; }
+            }
+
+            float next = Health.Value - toHealth;
+            _lastDamageTime = Time.time;
+
+            if (next <= 0f)
+            {
+                bool teamMode = MatchDirector.Instance != null && MatchDirector.Instance.Mode != TeamMode.Solo;
+                if (teamMode && !Down.Value)
+                {
+                    Down.Value = true;
+                    Health.Value = 12f;
+                }
+                else
+                {
+                    Health.Value = 0f;
+                    DieServer(info.InstigatorId);
+                }
+            }
+            else
+            {
+                Health.Value = next;
+            }
+
+            HitFeedbackClientRpc(info.Point, info.Zone);
+        }
+
+        [ClientRpc]
+        private void HitFeedbackClientRpc(Vector3 point, HitZone zone)
+        {
+            GameAudio.Ensure();
+            if (GameAudio.Instance != null) GameAudio.Instance.PlayHit(point);
+        }
+
+        private void DieServer(int instigatorId)
+        {
+            Down.Value = false;
+            Health.Value = 0f;
+            MatchDirector.Instance?.ReportDeath(this, instigatorId);
+            if (Inventory != null) Inventory.DropAllServer();
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        public void ReviveServerRpc()
+        {
+            if (!Down.Value) return;
+            Down.Value = false;
+            Health.Value = 45f;
+        }
+
+        public void HealServer(float amount)
+        {
+            if (!IsServer || !IsAlive || Down.Value) return;
+            Health.Value = Mathf.Min(MaxHealth, Health.Value + amount);
+        }
+
+        public bool IsEnemy(PlayerNet other)
+        {
+            if (other == null || other == this) return false;
+            return TeamId.Value != other.TeamId.Value || TeamId.Value == 0;
+        }
+    }
+}
