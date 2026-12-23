@@ -17,6 +17,8 @@ namespace PubgClone
         public NetworkVariable<int> SeedValue = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<bool> MatchLive = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<bool> MatchOver = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        /// <summary>Seconds since the match went live; server-incremented, read by the results screen.</summary>
+        public NetworkVariable<float> MatchSeconds = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         public readonly List<PlayerNet> Players = new List<PlayerNet>();
         public PlayerNet LocalPlayer { get; private set; }
@@ -26,6 +28,12 @@ namespace PubgClone
         public int desiredBots;
 
         private readonly Dictionary<int, PlayerNet> _byId = new Dictionary<int, PlayerNet>();
+
+        private void Update()
+        {
+            if (!IsServer) return;
+            if (MatchLive.Value) MatchSeconds.Value += Time.deltaTime;
+        }
 
         private void Awake()
         {
@@ -152,6 +160,7 @@ namespace PubgClone
             ModeValue.Value = (int)mode;
             SeedValue.Value = seed;
             MatchOver.Value = false;
+            MatchSeconds.Value = 0f;
             LootSpawner.ClearTaken();
 
             var island = IslandGenerator.Instance != null
@@ -178,9 +187,15 @@ namespace PubgClone
             if (!IsServer || PlayerPrefab == null) return null;
             Vector3 pos = NextSpawnPoint();
             var go = Instantiate(PlayerPrefab, pos, Quaternion.identity);
+            var pnet = go.GetComponent<PlayerNet>();
+            // Nameplate is read by the kill feed in ReportDeath; write it before Spawn so the
+            // first spawn snapshot already carries the name.
+            string humanName = NetBootstrap.Instance != null ? NetBootstrap.Instance.PlayerName : null;
+            if (string.IsNullOrEmpty(humanName)) humanName = "Player";
+            pnet.Nameplate.Value = humanName;
             var no = go.GetComponent<NetworkObject>();
             no.SpawnAsPlayerObject(clientId, true);
-            return go.GetComponent<PlayerNet>();
+            return pnet;
         }
 
         public void SpawnBotsServer(int count, TeamMode mode)
@@ -197,6 +212,7 @@ namespace PubgClone
                 // spawned unmarked would register itself as the local player on OnNetworkSpawn.
                 pnet.IsBot.Value = true;
                 pnet.TeamId.Value = teamSize > 1 ? 100 + (i / teamSize) * teamSize + 1 : 0;
+                pnet.Nameplate.Value = "Bot-" + (i + 1);
                 no.Spawn(true);
                 var brain = go.GetComponent<BotBrain>();
                 if (brain != null) brain.InitServer(pnet);

@@ -29,8 +29,34 @@ namespace PubgClone
         public static bool DropPressed;
         public static bool PronePressed;
 
-        public static float Sensitivity = 1f;
+        private const string SensKey = "pubg.sens";
+        private const string GyroKey = "pubg.gyro";
+        private const float DefaultSensitivity = 1.0f;
+        private const float MinSensitivity = 0.2f;
+        private const float MaxSensitivity = 3.0f;
+
+        public static float Sensitivity = DefaultSensitivity;
         public static bool GyroEnabled;
+
+        static InputHub()
+        {
+            Load();
+        }
+
+        /// <summary>Restores saved sensitivity and gyro flag. Idempotent; safe to call again.</summary>
+        public static void Load()
+        {
+            Sensitivity = Mathf.Clamp(PlayerPrefs.GetFloat(SensKey, DefaultSensitivity), MinSensitivity, MaxSensitivity);
+            GyroEnabled = PlayerPrefs.GetInt(GyroKey, 0) != 0;
+        }
+
+        /// <summary>Persists sensitivity and gyro flag to PlayerPrefs.</summary>
+        public static void Save()
+        {
+            PlayerPrefs.SetFloat(SensKey, Sensitivity);
+            PlayerPrefs.SetInt(GyroKey, GyroEnabled ? 1 : 0);
+            PlayerPrefs.Save();
+        }
 
         // Virtual stick and button state written by the HUD; cleared every poll.
         private static Vector2 _stick;

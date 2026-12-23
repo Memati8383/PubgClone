@@ -153,6 +153,7 @@ namespace PubgClone.EditorTools
             root.AddComponent<WeaponController>();
             root.AddComponent<PlayerLocalDriver>();
             root.AddComponent<PlayerInteractor>();
+            root.AddComponent<PlayerRevive>();
             root.AddComponent<BotBrain>();
             root.AddComponent<PlayerFlight>();
             root.AddComponent<ParachuteVisual>();

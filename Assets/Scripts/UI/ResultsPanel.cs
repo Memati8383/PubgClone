@@ -77,14 +77,25 @@ namespace PubgClone
                 }
             }
 
+            int total = registered;
+            int kills = lp != null ? lp.Kills.Value : 0;
+            float seconds = d.MatchSeconds.Value;
             int placement = alive ? 1 : Mathf.Max(1, aliveCount + 1);
             _subText.text = alive ? "ZAFER!   #1" : "ELENDIN   #" + placement;
 
-            string stats = "Kalan oyuncu: " + aliveCount +
-                           "\nOlen oyuncu: " + dead +
-                           "\nKayitli oyuncu: " + registered;
-            if (lp != null) stats += "\nKill: " + lp.Kills.Value;
+            string stats = "Kill: " + kills + "    Siralama: #" + placement +
+                           "\nHayatta kalma: " + FormatTime(seconds) +
+                           "\nKalan oyuncu: " + aliveCount + "    Olen oyuncu: " + dead +
+                           "\nToplam oyuncu: " + total;
             _statsText.text = stats;
+        }
+
+        private static string FormatTime(float seconds)
+        {
+            int total = Mathf.Max(0, Mathf.FloorToInt(seconds));
+            int m = total / 60;
+            int s = total % 60;
+            return (m < 10 ? "0" : "") + m + ":" + (s < 10 ? "0" : "") + s;
         }
 
         private void OnMenuClicked()

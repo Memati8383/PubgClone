@@ -112,6 +112,7 @@ namespace PubgClone
 
             PlaceBuildings(buildings, rng);
             PlacePoiPoints(rng);
+            IslandDressing.Build(_root, seed, Pois, SampleHeight);
         }
 
         /// <summary>World-space Y of the terrain at (x, z); 0 when no terrain exists.</summary>

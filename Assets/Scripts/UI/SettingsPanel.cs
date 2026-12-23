@@ -18,6 +18,30 @@ namespace PubgClone
         private Button _camBtn;
         private Image _camImg;
         private Text _camLabel;
+        private RectTransform _creditsOverlay;
+
+        private const string CreditsText =
+            "MODELLER (CC-BY 4.0)\n" +
+            "Ak47 - wburton\n" +
+            "Mp5 - Long Nguyen\n" +
+            "Low-Poly Kar98K - TastyTony\n" +
+            "FPS sniper - Cransh\n" +
+            "Beretta M92 - Lolik123654\n" +
+            "Tactical Soldier - MissingTray1151\n" +
+            "Modern Army Soldier - abdlilah ben\n" +
+            "Supply Crate - Smokahontas\n" +
+            "Shipping container - ehsan.avard\n" +
+            "C17 Plane - HaVe\n" +
+            "Meshy AI karakter\n" +
+            "\n" +
+            "SESLER (Freesound CC0)\n" +
+            "Sesler: Freesound CC0 (GaryQ, wadaltmon, LeMudCrab, michorvath...), tam liste CREDITS.md\n" +
+            "GaryQ, wadaltmon, LeMudCrab, michorvath, qubodup, GFL7, nioczkus, AugustSandberg, \n" +
+            "monte32, Yuval, florianreichelt, insanity54, aruscio28, MadPanCake, suntemple, \n" +
+            "Qvantor, dhallcomposer, JoeDinesSound, 2create, modusmogulus, nicholasdaryl, \n" +
+            "leonelmail, nhill2003\n" +
+            "\n" +
+            "Tam liste ve lisans bilgisi: CREDITS.md";
 
         public SettingsPanel(GameUI ui)
         {
@@ -72,9 +96,81 @@ namespace PubgClone
             UIBuild.Place(_camBtn.GetComponent<RectTransform>(), new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-48f, -352f), new Vector2(220f, 58f));
 
+            Button creditsBtn = UIBuild.Btn(c, "CreditsBtn", "KREDILER", UIBuild.ButtonBg, UIBuild.White, 28, OnCreditsClicked, out _);
+            UIBuild.Place(creditsBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(-170f, 44f), new Vector2(320f, 72f));
+
             Button backBtn = UIBuild.Btn(c, "BackBtn", "GERI", UIBuild.Accent, UIBuild.Ink, 30, OnBackClicked, out _);
             UIBuild.Place(backBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 44f), new Vector2(300f, 72f));
+                new Vector2(170f, 44f), new Vector2(320f, 72f));
+
+            BuildCreditsOverlay();
+        }
+
+        private void BuildCreditsOverlay()
+        {
+            _creditsOverlay = UIBuild.Node("CreditsOverlay", Root);
+            UIBuild.Stretch(_creditsOverlay);
+
+            Image dim = UIBuild.Img("Dim", _creditsOverlay, UIBuild.ModalBg, true);
+            UIBuild.Stretch(dim.rectTransform);
+
+            Image card = UIBuild.Img("CreditsCard", _creditsOverlay, UIBuild.CardBg, true);
+            UIBuild.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(760f, 560f));
+            Transform c = card.transform;
+            Vector2 cTop = new Vector2(0.5f, 1f);
+
+            Text title = UIBuild.Label("CreditsTitle", c, "KREDILER", 40, UIBuild.White, TextAnchor.MiddleCenter, FontStyle.Bold);
+            UIBuild.Place(title.rectTransform, cTop, cTop, new Vector2(0f, -24f), new Vector2(680f, 52f));
+
+            Image underline = UIBuild.Img("CreditsUnderline", c, UIBuild.Accent);
+            UIBuild.Place(underline.rectTransform, cTop, cTop, new Vector2(0f, -78f), new Vector2(180f, 4f));
+
+            RectTransform viewport = UIBuild.Node("CreditsViewport", c);
+            UIBuild.Place(viewport, cTop, cTop, new Vector2(0f, -96f), new Vector2(680f, 340f));
+            Image viewportImg = viewport.gameObject.AddComponent<Image>();
+            viewportImg.color = new Color(1f, 1f, 1f, 0.04f);
+            viewportImg.raycastTarget = true;
+            viewport.gameObject.AddComponent<RectMask2D>();
+
+            Text content = UIBuild.Label("CreditsContent", viewport, CreditsText, 20, UIBuild.White, TextAnchor.UpperLeft);
+            RectTransform contentRt = content.rectTransform;
+            contentRt.anchorMin = new Vector2(0f, 1f);
+            contentRt.anchorMax = new Vector2(1f, 1f);
+            contentRt.pivot = new Vector2(0.5f, 1f);
+            contentRt.anchoredPosition = new Vector2(0f, -10f);
+            contentRt.sizeDelta = new Vector2(-24f, 10f);
+            content.lineSpacing = 1.1f;
+
+            ContentSizeFitter fitter = content.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            ScrollRect scroll = viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.content = contentRt;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 32f;
+            scroll.inertia = true;
+
+            Button closeBtn = UIBuild.Btn(c, "CreditsCloseBtn", "KAPAT", UIBuild.Accent, UIBuild.Ink, 28, OnCreditsClosed, out _);
+            UIBuild.Place(closeBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 30f), new Vector2(260f, 62f));
+
+            _creditsOverlay.gameObject.SetActive(false);
+        }
+
+        private void OnCreditsClicked()
+        {
+            if (_creditsOverlay != null) _creditsOverlay.gameObject.SetActive(true);
+        }
+
+        private void OnCreditsClosed()
+        {
+            if (_creditsOverlay != null) _creditsOverlay.gameObject.SetActive(false);
         }
 
         private Slider BuildSlider(Transform parent, Vector2 pos, Vector2 size)
@@ -120,6 +216,7 @@ namespace PubgClone
 
         public override void OnShow()
         {
+            if (_creditsOverlay != null) _creditsOverlay.gameObject.SetActive(false);
             float s = Mathf.Clamp(InputHub.Sensitivity, MinSensitivity, MaxSensitivity);
             if (_sensitivitySlider != null) _sensitivitySlider.SetValueWithoutNotify(s);
             if (_sensitivityValue != null) _sensitivityValue.text = s.ToString("0.00");
@@ -131,12 +228,14 @@ namespace PubgClone
         {
             float s = Mathf.Clamp(value, MinSensitivity, MaxSensitivity);
             InputHub.Sensitivity = s;
+            InputHub.Save();
             if (_sensitivityValue != null) _sensitivityValue.text = s.ToString("0.00");
         }
 
         private void OnGyroClicked()
         {
             InputHub.GyroEnabled = !InputHub.GyroEnabled;
+            InputHub.Save();
             RefreshGyro();
         }
 
@@ -168,6 +267,11 @@ namespace PubgClone
 
         private void OnBackClicked()
         {
+            if (_creditsOverlay != null && _creditsOverlay.gameObject.activeSelf)
+            {
+                OnCreditsClosed();
+                return;
+            }
             _ui.CloseSettings();
         }
     }

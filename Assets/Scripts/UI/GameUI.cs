@@ -56,6 +56,7 @@ namespace PubgClone
         /// <summary>Builds the canvas, event system and panels. Safe to call more than once.</summary>
         public void Build()
         {
+            InputHub.Load();
             if (_built) return;
             _built = true;
 

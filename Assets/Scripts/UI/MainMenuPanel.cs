@@ -18,6 +18,8 @@ namespace PubgClone
         private InputField _codeField;
         private Text _statusText;
         private int _modeIndex;
+        private Texture2D _gradientTex;
+        private Sprite _gradientSprite;
 
         public MainMenuPanel(GameUI ui)
         {
@@ -29,8 +31,21 @@ namespace PubgClone
             Root = UIBuild.Node("MainMenuPanel", parent);
             UIBuild.Stretch(Root);
 
-            Image bg = UIBuild.Img("Bg", Root, UIBuild.PanelBg, true);
+            _gradientTex = new Texture2D(1, 2, TextureFormat.RGBA32, false);
+            _gradientTex.wrapMode = TextureWrapMode.Clamp;
+            _gradientTex.filterMode = FilterMode.Bilinear;
+            _gradientTex.SetPixel(0, 0, new Color(0.03f, 0.05f, 0.08f, 1f));
+            _gradientTex.SetPixel(0, 1, new Color(0.12f, 0.16f, 0.22f, 1f));
+            _gradientTex.Apply();
+            _gradientSprite = Sprite.Create(_gradientTex, new Rect(0f, 0f, 1f, 2f), new Vector2(0.5f, 0.5f), 100f);
+
+            Image bg = UIBuild.Img("Bg", Root, Color.white, true);
+            bg.sprite = _gradientSprite;
+            bg.type = Image.Type.Simple;
             UIBuild.Stretch(bg.rectTransform);
+
+            Image shade = UIBuild.Img("Shade", Root, new Color(0f, 0f, 0f, 0.35f), true);
+            UIBuild.Stretch(shade.rectTransform);
 
             Vector2 top = new Vector2(0.5f, 1f);
             Text title = UIBuild.Label("Title", Root, GameInfo.Title, 96, UIBuild.White, TextAnchor.MiddleCenter, FontStyle.Bold);
@@ -96,6 +111,10 @@ namespace PubgClone
             _statusText = UIBuild.Label("Status", Root, "", 22, UIBuild.Dim, TextAnchor.MiddleCenter);
             UIBuild.Place(_statusText.rectTransform, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(0f, 36f), new Vector2(1200f, 34f));
+
+            Text version = UIBuild.Label("Version", Root, "PubgClone v0.1", 20, UIBuild.Dim, TextAnchor.LowerLeft);
+            UIBuild.Place(version.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f),
+                new Vector2(24f, 18f), new Vector2(300f, 28f));
         }
 
         public override void OnShow()
@@ -125,6 +144,8 @@ namespace PubgClone
         public override void Dispose()
         {
             NetBootstrap.StatusChanged -= OnStatus;
+            if (_gradientSprite != null) Object.Destroy(_gradientSprite);
+            if (_gradientTex != null) Object.Destroy(_gradientTex);
         }
 
         private void OnStatus(string s)
