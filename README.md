@@ -122,3 +122,19 @@ oyuncunun zeminde dogmasi.
 
 Not: `ProjectSettings.asset` icinde `cloudEnabled: 1` olmali; `Assets/Resources/DefaultLit.mat`
 URP/Lit shader'ini oyuncu build'ine tasir (yoksa build'de `Shader.Find` null doner).
+
+## Ucus ve iniş
+
+`Assets/Scripts/Net/FlightController.cs` — sunucu ada uzerinden bir hat secer (80 m/s, 190 m),
+her istemci ayni (Start, End, Elapsed) degerlerinden ayni ucak konumunu hesaplar; ucus icin
+ayri transform paketi gitmez.
+
+`Assets/Scripts/Player/PlayerFlight.cs` — dort durum: 0 ucak, 1 serbest dusus, 2 parasut, 3 yer.
+Sahip (owner) kendi govdesini surer; sunucu sadece durumu yazar ve gecisleri dogrular
+(ucak -> serbest -> parasut -> yer, atlanamaz). Zipla butonu ucaktan atlatir, ancak ada
+uzerinde olmak sart. 85 m'de parasut otomatik acilir (6 m/s).
+
+## Minimap
+
+`Assets/Scripts/UI/MinimapPanel.cs` — sol ust 190x190; `SampleHeight` ile 96x96 doku bir kez
+uretilir, zone halkasi, POI isimleri, oyuncu oku (yaw) ve zone disi uyarisi + yon oku.

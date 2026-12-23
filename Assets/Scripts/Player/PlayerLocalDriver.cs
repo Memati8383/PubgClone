@@ -43,6 +43,13 @@ namespace PubgClone
                 return;
             }
 
+            // While the flight system owns the body (plane, freefall, chute) the ground motor is out.
+            if (_net.Deploy.Value != PlayerFlight.ModeGround)
+            {
+                if (_cam != null) _cam.Apply(_motor);
+                return;
+            }
+
             float dt = Time.deltaTime;
             if (_cam != null) { _cam.Tick(dt, _motor); _motor.Yaw = _cam.YawDeg; }
             _motor.Tick(dt);

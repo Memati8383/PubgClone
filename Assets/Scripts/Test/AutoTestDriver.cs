@@ -180,20 +180,74 @@ namespace PubgClone
             Check("B7 19 bot", bots == 19, "n=" + bots);
             Check("B8 local player", d != null && d.LocalPlayer != null && d.LocalPlayer.IsOwner);
 
-            // Düşüş: 30 m yukarıdan inip yere basmalı.
-            yield return new WaitForSeconds(4f);
-
+            // Ucus: ucak hatti, atlama, serbest dusus, parasut, inis.
             var lp = MatchDirector.Instance != null ? MatchDirector.Instance.LocalPlayer : null;
             if (lp == null) yield break;
 
+            var flight = FlightController.Instance;
+            Check("B9 ucus hatti kuruldu", flight != null && flight.Active.Value, flight != null ? "kalan=" + (flight.Duration.Value - flight.Elapsed.Value).ToString("0.0") + "s" : "-");
+            Check("B10 oyuncu ucakta", lp.Deploy.Value == PlayerFlight.ModePlane && lp.transform.position.y > 100f,
+                "mode=" + lp.Deploy.Value + " y=" + lp.transform.position.y.ToString("0"));
+
+            // Ucak adanin uzerine gelene kadar atlanmaz (harita disina dusulur).
+            float ow = 0f;
+            while (ow < 20f && flight.Progress < 0.35f) { ow += Time.deltaTime; yield return null; }
+            Check("B10b ucak ada uzerinde", flight.Progress >= 0.35f, "progress=" + flight.Progress.ToString("0.00"));
+
+            // Zipla butonu ucaktan atlatir.
+            InputHub.Press(4);
+            float tw = 0f;
+            while (tw < 4f && lp.Deploy.Value == PlayerFlight.ModePlane) { tw += Time.deltaTime; yield return null; }
+            Check("B11 atlama serbest dususe gecti", lp.Deploy.Value == PlayerFlight.ModeFreefall, "mode=" + lp.Deploy.Value + " t=" + tw.ToString("0.00"));
+
+            // Serbest dusus hizli olmali.
+            float yA = lp.transform.position.y;
+            yield return new WaitForSeconds(0.8f);
+            float yB = lp.transform.position.y;
+            float ffspeed = (yA - yB) / 0.8f;
+            Check("B12 serbest dusus hizli", ffspeed > 14f, ffspeed.ToString("0.0") + " m/s");
+
+            // Belirli yukseklikte parasut kendiliginden acilmali.
+            tw = 0f;
+            while (tw < 8f && lp.Deploy.Value == PlayerFlight.ModeFreefall) { tw += Time.deltaTime; yield return null; }
+            Check("B13 parasut otomatik acildi", lp.Deploy.Value == PlayerFlight.ModeChute, "mode=" + lp.Deploy.Value + " t=" + tw.ToString("0.00") + "s");
+
+            // Parasut acildiktan sonra hiz ~0.8 s'de dusuyor; otursun diye bekle.
+            yield return new WaitForSeconds(1.3f);
+            float cA = lp.transform.position.y;
+            yield return new WaitForSeconds(1f);
+            float cB = lp.transform.position.y;
+            float chuteSpeed = (cA - cB) / 1f;
+            Check("B14 parasutlu inis yavas", chuteSpeed < 12f && chuteSpeed > 0.5f, chuteSpeed.ToString("0.0") + " m/s");
+
+            // Yere inis.
+            tw = 0f;
+            while (tw < 30f && lp.Deploy.Value != PlayerFlight.ModeGround) { tw += Time.deltaTime; yield return null; }
+            Check("B15 yere indi", lp.Deploy.Value == PlayerFlight.ModeGround, "mode=" + lp.Deploy.Value + " t=" + tw.ToString("0.0") + "s");
+
+            yield return new WaitForSeconds(0.6f);
             var island = IslandGenerator.Instance;
             float ground = island.SampleHeight(lp.transform.position.x, lp.transform.position.z);
             float dy = lp.transform.position.y - ground;
-            Check("B9 oyuncu yere indi", dy > -0.6f && dy < 2.2f, "dy=" + dy.ToString("0.00"));
-            Check("B10 karakter görseli kurulu", lp.GetComponent<CharacterVisual>() != null);
+            Check("B16 oyuncu zeminde", dy > -0.6f && dy < 2.2f, "dy=" + dy.ToString("0.00"));
+            Check("B17 karakter gorseli kurulu", lp.GetComponent<CharacterVisual>() != null);
 
             var cc = lp.GetComponent<CharacterController>();
-            Check("B11 CharacterController etkin", cc != null && cc.enabled);
+            Check("B18 CharacterController etkin", cc != null && cc.enabled);
+
+            // Diger oyuncular da kendi kendine inmeli (botlar sunucuda iner).
+            float bt = 0f;
+            int landed = 0;
+            while (bt < 35f && landed < MatchDirector.Instance.Players.Count)
+            {
+                bt += Time.deltaTime;
+                landed = 0;
+                var ps = MatchDirector.Instance.Players;
+                for (int i = 0; i < ps.Count; i++) if (ps[i] != null && ps[i].Deploy.Value == PlayerFlight.ModeGround) landed++;
+                if (landed >= Mathf.Min(5, ps.Count)) break;
+                yield return null;
+            }
+            Check("B19 botlar da yere iniyor", landed >= 5, "inen=" + landed);
         }
 
         // ---- C -------------------------------------------------------------------------
@@ -488,7 +542,9 @@ namespace PubgClone
             int p0 = zone.Phase.Value;
             Check("G2 başlangıç yarıçapı 520", Mathf.Abs(r0 - ZoneController.StartRadius) < 1f || p0 >= 0, "r=" + r0.ToString("0") + " phase=" + p0);
 
-            // Fazı zorla: süre dolunca küçülmeye başlamalı.
+            // Fazı zorla: süre dolunca küçülmeye başlamalı. Küçülme sürüyorsa önce bitir.
+            zone.Shrinking.Value = false;
+            yield return null;
             zone.PhaseTimeLeft.Value = 0.05f;
             yield return new WaitForSeconds(0.4f);
             int p1 = zone.Phase.Value;
@@ -527,11 +583,29 @@ namespace PubgClone
         {
             KeepAlive();
             var d = MatchDirector.Instance;
-            Check("H1 bot listesi", d != null && d.Players.Exists(p => p != null && p.IsBot.Value && p.IsAlive));
 
-            // Yerde yatan (downed) bot hareket etmez; ayakta olani sec.
+            // Uzun testte botlar birbirini bitirmis olabilir; olcum icin birini ayaga kaldir.
             var bot = d.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive && !p.Down.Value && p.Motor.IsGrounded);
             if (bot == null) bot = d.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive);
+            if (bot == null)
+            {
+                bot = d.Players.Find(p => p != null && p.IsBot.Value);
+                if (bot != null)
+                {
+                    bot.Down.Value = false;
+                    bot.Health.Value = PlayerNet.MaxHealth;
+                    bot.Deploy.Value = PlayerFlight.ModeGround;
+                    yield return new WaitForSeconds(0.3f);
+                }
+            }
+
+            if (bot != null && bot.Inventory.ActiveWeaponId == ItemIds.None && bot.Inventory.IsServer)
+            {
+                bot.Inventory.ApplyItemServer(ItemIds.Ar47, 1);
+                bot.Inventory.ApplyItemServer(ItemIds.Ammo762, 120);
+            }
+
+            Check("H1 bot listesi", bot != null, bot != null ? bot.name : "yok");
             if (bot == null) yield break;
 
             var inv = bot.Inventory;
@@ -571,6 +645,10 @@ namespace PubgClone
 
         private IEnumerator TestUi()
         {
+            var d = MatchDirector.Instance;
+            bool wasOver = d != null && d.MatchOver.Value;
+            if (wasOver && d != null) { d.MatchOver.Value = false; d.MatchLive.Value = true; yield return null; }
+
             var ui = GameUI.Instance;
             Check("I1 GameUI kuruldu", ui != null);
             if (ui == null) yield break;
@@ -601,6 +679,10 @@ namespace PubgClone
             var texts = UnityEngine.Object.FindObjectsByType<UnityEngine.UI.Text>(FindObjectsInactive.Exclude);
             for (int i = 0; i < texts.Length; i++) if (texts[i].gameObject.activeInHierarchy) textCount++;
             Check("I7 HUD'da metinler canlı", textCount >= 3, "n=" + textCount);
+
+            Check("I8 minimap kuruldu", UnityEngine.Object.FindAnyObjectByType<MinimapPanel>() != null);
+
+            if (wasOver && d != null) { d.MatchOver.Value = true; d.MatchLive.Value = false; yield return null; }
         }
 
         // ---- J -------------------------------------------------------------------------

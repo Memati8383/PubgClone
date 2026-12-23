@@ -138,6 +138,7 @@ namespace PubgClone.EditorTools
             root.AddComponent<PlayerLocalDriver>();
             root.AddComponent<PlayerInteractor>();
             root.AddComponent<BotBrain>();
+            root.AddComponent<PlayerFlight>();
 
             var visual = root.AddComponent<CharacterVisual>();
             visual.IsBot = false;
@@ -209,6 +210,7 @@ namespace PubgClone.EditorTools
             sysGo.AddComponent<NetworkObject>();
             var director = sysGo.AddComponent<MatchDirector>();
             sysGo.AddComponent<ZoneController>();
+            sysGo.AddComponent<FlightController>();
             sysGo.AddComponent<ProjectileSystem>();
             sysGo.AddComponent<LootSpawner>();
             sysGo.AddComponent<IslandGenerator>();

@@ -52,6 +52,11 @@ namespace PubgClone
 
             float dt = Time.deltaTime;
 
+            if (_net.Deploy.Value != PlayerFlight.ModeGround)
+            {
+                return;   // PlayerFlight owns movement until boots are on the ground
+            }
+
             if (_net.Down.Value)
             {
                 _motor.TickBot(Vector2.zero, false, dt);

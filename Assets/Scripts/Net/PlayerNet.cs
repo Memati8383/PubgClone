@@ -23,6 +23,8 @@ namespace PubgClone
         public NetworkVariable<float> VestDur = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<int> Kills = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<bool> IsBot = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        /// <summary>0 plane, 1 freefall, 2 chute, 3 ground. Server writes, owner drives the body.</summary>
+        public NetworkVariable<byte> Deploy = new NetworkVariable<byte>(PlayerFlight.ModePlane, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         public PlayerMotor Motor { get; private set; }
         public PlayerCamera Cam { get; private set; }
@@ -167,6 +169,17 @@ namespace PubgClone
             Health.Value = 0f;
             MatchDirector.Instance?.ReportDeath(this, instigatorId);
             if (Inventory != null) Inventory.DropAllServer();
+        }
+
+        /// <summary>Deployment request. Only forward transitions are accepted, so the fall cannot be skipped.</summary>
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        public void RequestDeployServerRpc(byte target)
+        {
+            if (!IsServer || !IsAlive) return;
+            byte cur = Deploy.Value;
+            if (cur == PlayerFlight.ModePlane && target == PlayerFlight.ModeFreefall) Deploy.Value = PlayerFlight.ModeFreefall;
+            else if (cur == PlayerFlight.ModeFreefall && target == PlayerFlight.ModeChute) Deploy.Value = PlayerFlight.ModeChute;
+            else if (cur == PlayerFlight.ModeChute && target == PlayerFlight.ModeGround) Deploy.Value = PlayerFlight.ModeGround;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]

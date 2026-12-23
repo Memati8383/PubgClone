@@ -161,6 +161,8 @@ namespace PubgClone
             }
             LootSpawner.Instance.SpawnAll(seed, island.LootSpots);
 
+            if (FlightController.Instance != null) FlightController.Instance.BeginServer(seed);
+
             MatchLive.Value = true;
             AliveCount.Value = CountAlive();
         }
@@ -199,8 +201,16 @@ namespace PubgClone
 
         private int _spawnCursor;
 
+        /// <summary>Where a body starts: in the plane while the flight is live, on a spawn point otherwise.</summary>
         private Vector3 NextSpawnPoint()
         {
+            var flight = FlightController.Instance;
+            if (flight != null && flight.Active.Value)
+            {
+                int index = _spawnCursor++;
+                return flight.CurrentPosition + FlightController.SeatOffset(index);
+            }
+
             var island = IslandGenerator.Instance;
             if (island == null || island.SpawnPoints == null || island.SpawnPoints.Count == 0)
             {

@@ -39,6 +39,7 @@ namespace PubgClone
 
         private Image[] _vignette;
         private bool _vignetteOn;
+        private MinimapPanel _minimap;
 
         private bool _subscribed;
 
@@ -54,6 +55,7 @@ namespace PubgClone
             BuildGear();
             BuildKillFeed();
             BuildPromptAndToast();
+            _minimap = MinimapPanel.Create(Root);
         }
 
         private void BuildVignette()

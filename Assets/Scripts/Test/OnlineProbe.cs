@@ -199,12 +199,16 @@ namespace PubgClone
             yield return new WaitForSeconds(2.5f);
             var lp = d != null ? d.LocalPlayer : null;
             var island = IslandGenerator.Instance;
-            float ground = island != null && lp != null ? island.SampleHeight(lp.transform.position.x, lp.transform.position.z) : -999f;
+            // Ada kontrolu harita merkezinden olculur: oyuncu ucakta ve harita disinda olabilir.
+            float ground = island != null ? island.SampleHeight(0f, 0f) : -999f;
             var localObj = manager.LocalClient != null ? manager.LocalClient.PlayerObject : null;
             Log("7a yerel NetworkObject", localObj != null, localObj != null ? localObj.name + " netId=" + localObj.NetworkObjectId : "yok");
             Log("7b director LocalPlayer alani", d != null && d.LocalPlayer != null, d != null && d.LocalPlayer != null ? d.LocalPlayer.name : "null");
             Log("7 istemcide ada uretildi", island != null && island.Pois != null && island.Pois.Count == 5 && ground > 0.5f, "ground=" + ground.ToString("0.0") + " pois=" + (island != null && island.Pois != null ? island.Pois.Count : -1));
-            Log("8 istemci oyuncusu zeminde", lp != null && lp.transform.position.y > ground - 1.5f, lp != null ? lp.transform.position.ToString("0.0") : "-");
+            bool inPlane = lp != null && lp.Deploy.Value == PlayerFlight.ModePlane && lp.transform.position.y > 100f;
+            Log("8 istemci ucakta (ucuş senkron)", inPlane, lp != null ? "mode=" + lp.Deploy.Value + " pos=" + lp.transform.position.ToString("0.0") : "-");
+            var flight = FlightController.Instance;
+            Log("8b ucus hatti istemcide", flight != null && flight.Active.Value && flight.Duration.Value > 1f, flight != null ? "sure=" + flight.Duration.Value.ToString("0.0") + "s" : "-");
             Log("9 istemcide loot var", LootSpawner.Instance != null && GameObject.Find("LootRoot") != null && GameObject.Find("LootRoot").transform.childCount > 100, "n=" + (GameObject.Find("LootRoot") != null ? GameObject.Find("LootRoot").transform.childCount : -1));
         }
     }
