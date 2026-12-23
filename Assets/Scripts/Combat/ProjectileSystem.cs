@@ -42,15 +42,17 @@ namespace PubgClone
             _root = rootGo.transform;
             _root.SetParent(transform, false);
 
-            var mat = MaterialCache.Get(new Color(1f, 0.85f, 0.35f));
+            var mat = MaterialCache.Get(new Color(1f, 0.55f, 0.15f));
             for (int i = 0; i < PoolSize; i++)
             {
                 var go = new GameObject("B" + i);
                 go.transform.SetParent(_root, false);
                 var trail = go.AddComponent<TrailRenderer>();
                 trail.time = 0.06f;
-                trail.startWidth = 0.045f;
+                trail.startWidth = 0.06f;
                 trail.endWidth = 0.0f;
+                trail.startColor = new Color(1f, 0.62f, 0.2f, 1f);
+                trail.endColor = new Color(1f, 0.35f, 0.08f, 0f);
                 trail.material = mat;
                 trail.minVertexDistance = 0.3f;
                 trail.emitting = false;
@@ -169,19 +171,13 @@ namespace PubgClone
             b.Tf.gameObject.SetActive(false);
         }
 
-        /// <summary>Small pooled-dust puff; currently a shared-emissive quad burst off the impact point.</summary>
-        private readonly List<Transform> _puffs = new List<Transform>();
-
+        /// <summary>Three-quad puff: grows for 0.1 s, fades for 0.15 s, self-destructs.</summary>
         private void ImpactFx(Vector3 point, Vector3 normal, bool flesh)
         {
-            var go = new GameObject("Impact");
-            go.transform.position = point + normal * 0.02f;
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = DummySprite;
-            sr.color = flesh ? new Color(0.75f, 0.1f, 0.1f, 0.9f) : new Color(0.85f, 0.8f, 0.65f, 0.8f);
-            sr.sortingOrder = 100;
-            _puffs.Add(go.transform);
-            Destroy(go, 0.12f);
+            Color color = flesh
+                ? new Color(0.75f, 0.1f, 0.1f, 0.9f)
+                : new Color(0.85f, 0.8f, 0.65f, 0.8f);
+            MiniPuff.Spawn(point + normal * 0.02f, color, DummySprite);
         }
 
         private static Sprite _dummySprite;

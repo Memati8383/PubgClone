@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace PubgClone
@@ -11,8 +12,12 @@ namespace PubgClone
     public class MinimapPanel : MonoBehaviour
     {
         private const float MapSize = 190f;
+        private const float FullMapSize = 620f;
+        private const float FullMapBorder = 4f;
         private const float FrameOffset = 24f;
         private const float BorderThickness = 4f;
+        private const float MinZoom = 0.75f;
+        private const float MaxZoom = 3f;
         private const float RefreshInterval = 0.1f;
         private const int MapResolution = 96;
 
@@ -22,7 +27,9 @@ namespace PubgClone
         private static Sprite _arrowSprite;
 
         private RectTransform _root;
+        private RectTransform _canvasParent;
         private RectTransform _mapArea;
+        private RectTransform _content;
         private RectTransform _poiLayer;
         private RawImage _mapImage;
         private Image _zoneRing;
@@ -31,8 +38,18 @@ namespace PubgClone
         private Text _warnText;
         private GameObject _warnRoot;
 
+        private RectTransform _fullRoot;
+        private RectTransform _fullContent;
+        private RectTransform _fullPoiLayer;
+        private RawImage _fullImage;
+        private Image _fullZoneRing;
+        private Image _fullArrow;
+
         private bool _visible = true;
+        private bool _fullOpen;
         private bool _poiBuilt;
+        private bool _fullPoiBuilt;
+        private float _zoom = 1f;
         private float _nextRefresh;
         private string _lastWarnText = "";
 
@@ -45,6 +62,7 @@ namespace PubgClone
 
             MinimapPanel panel = go.AddComponent<MinimapPanel>();
             panel._root = rt;
+            panel._canvasParent = parent;
             panel.Build();
             return panel;
         }
@@ -53,6 +71,36 @@ namespace PubgClone
         {
             _visible = v;
             if (_root != null && _root.gameObject.activeSelf != v) _root.gameObject.SetActive(v);
+            if (!v) CloseFullMap();
+        }
+
+        /// <summary>Scales the map content around its centre. 1 is the full island, clamped to [0.75, 3].</summary>
+        public void SetZoom(float z)
+        {
+            _zoom = Mathf.Clamp(z, MinZoom, MaxZoom);
+            ApplyZoom();
+        }
+
+        /// <summary>Shows or hides the centred 620x620 map overlay. Bound to M in Update.</summary>
+        public void ToggleFullMap()
+        {
+            if (_fullRoot == null) return;
+            _fullOpen = !_fullOpen;
+            if (_fullRoot.gameObject.activeSelf != _fullOpen) _fullRoot.gameObject.SetActive(_fullOpen);
+            if (_fullOpen) RefreshFullMap();
+        }
+
+        private void CloseFullMap()
+        {
+            _fullOpen = false;
+            if (_fullRoot != null && _fullRoot.gameObject.activeSelf) _fullRoot.gameObject.SetActive(false);
+        }
+
+        private void ApplyZoom()
+        {
+            Vector3 scale = new Vector3(_zoom, _zoom, 1f);
+            if (_content != null) _content.localScale = scale;
+            if (_fullContent != null) _fullContent.localScale = scale;
         }
 
         private void Build()
@@ -67,21 +115,23 @@ namespace PubgClone
             UIBuild.Stretch(_mapArea);
             _mapArea.gameObject.AddComponent<RectMask2D>();
 
-            RectTransform mapRt = UIBuild.Node("Map", _mapArea);
+            _content = CreateContent(_mapArea, MapSize);
+
+            RectTransform mapRt = UIBuild.Node("Map", _content);
             UIBuild.Stretch(mapRt);
             _mapImage = mapRt.gameObject.AddComponent<RawImage>();
             _mapImage.raycastTarget = false;
             _mapImage.texture = _mapTexture != null ? _mapTexture : EmptyTexture();
 
-            _zoneRing = UIBuild.Img("ZoneRing", _mapArea, new Color(0.35f, 0.75f, 1f, 0.95f));
+            _zoneRing = UIBuild.Img("ZoneRing", _content, new Color(0.35f, 0.75f, 1f, 0.95f));
             PlaceMapChild(_zoneRing.rectTransform);
             _zoneRing.sprite = RingSprite();
             _zoneRing.enabled = false;
 
-            _poiLayer = UIBuild.Node("PoiLayer", _mapArea);
+            _poiLayer = UIBuild.Node("PoiLayer", _content);
             UIBuild.Stretch(_poiLayer);
 
-            _playerArrow = UIBuild.Img("PlayerArrow", _mapArea, Color.white);
+            _playerArrow = UIBuild.Img("PlayerArrow", _content, Color.white);
             _playerArrow.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _playerArrow.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
             _playerArrow.rectTransform.pivot = new Vector2(0.5f, 0.5f);
@@ -92,6 +142,63 @@ namespace PubgClone
 
             BuildBorder();
             BuildWarningRow();
+            BuildFullMap();
+        }
+
+        private static RectTransform CreateContent(RectTransform area, float size)
+        {
+            RectTransform content = UIBuild.Node("Content", area);
+            content.anchorMin = new Vector2(0.5f, 0.5f);
+            content.anchorMax = new Vector2(0.5f, 0.5f);
+            content.pivot = new Vector2(0.5f, 0.5f);
+            content.anchoredPosition = Vector2.zero;
+            content.sizeDelta = new Vector2(size, size);
+            return content;
+        }
+
+        private void BuildFullMap()
+        {
+            RectTransform host = _canvasParent != null ? _canvasParent : _root.parent as RectTransform;
+            if (host == null) return;
+
+            _fullRoot = UIBuild.Node("FullMap", host);
+            UIBuild.Place(_fullRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(FullMapSize, FullMapSize));
+
+            Image frame = UIBuild.Img("Frame", _fullRoot, new Color(0.03f, 0.03f, 0.04f, 0.96f));
+            UIBuild.Stretch(frame.rectTransform);
+
+            RectTransform mapArea = UIBuild.Node("MapArea", _fullRoot);
+            UIBuild.Stretch(mapArea, FullMapBorder, FullMapBorder, FullMapBorder, FullMapBorder);
+            mapArea.gameObject.AddComponent<RectMask2D>();
+
+            float inner = FullMapSize - FullMapBorder * 2f;
+            _fullContent = CreateContent(mapArea, inner);
+
+            RectTransform mapRt = UIBuild.Node("Map", _fullContent);
+            UIBuild.Stretch(mapRt);
+            _fullImage = mapRt.gameObject.AddComponent<RawImage>();
+            _fullImage.raycastTarget = false;
+            _fullImage.texture = _mapTexture != null ? _mapTexture : EmptyTexture();
+
+            _fullZoneRing = UIBuild.Img("ZoneRing", _fullContent, new Color(0.35f, 0.75f, 1f, 0.95f));
+            PlaceMapChild(_fullZoneRing.rectTransform);
+            _fullZoneRing.sprite = RingSprite();
+            _fullZoneRing.enabled = false;
+
+            _fullPoiLayer = UIBuild.Node("PoiLayer", _fullContent);
+            UIBuild.Stretch(_fullPoiLayer);
+
+            _fullArrow = UIBuild.Img("PlayerArrow", _fullContent, Color.white);
+            _fullArrow.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            _fullArrow.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            _fullArrow.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            _fullArrow.rectTransform.anchoredPosition = Vector2.zero;
+            _fullArrow.rectTransform.sizeDelta = new Vector2(28f, 28f);
+            _fullArrow.sprite = ArrowSprite();
+            _fullArrow.enabled = false;
+
+            _fullRoot.gameObject.SetActive(false);
         }
 
         private void BuildBorder()
@@ -153,9 +260,19 @@ namespace PubgClone
             _nextRefresh = 0f;
         }
 
+        private void OnDestroy()
+        {
+            if (_fullRoot != null) Destroy(_fullRoot.gameObject);
+        }
+
         private void Update()
         {
             if (!_visible) return;
+
+            // Polled before the 10 Hz gate: wasPressedThisFrame only stays true for one frame.
+            Keyboard kb = Keyboard.current;
+            if (kb != null && kb.mKey.wasPressedThisFrame) ToggleFullMap();
+
             float now = Time.unscaledTime;
             if (now < _nextRefresh) return;
             _nextRefresh = now + RefreshInterval;
@@ -169,43 +286,79 @@ namespace PubgClone
                 Texture2D want = _mapTexture != null ? _mapTexture : EmptyTexture();
                 if (!ReferenceEquals(_mapImage.texture, want)) _mapImage.texture = want;
             }
-            if (generated && !_poiBuilt) BuildPoiLabels(island);
+            if (generated && !_poiBuilt)
+            {
+                _poiBuilt = true;
+                BuildPoiLabels(island, _poiLayer, MapSize, 11);
+            }
+            if (generated && _fullRoot != null && !_fullPoiBuilt)
+            {
+                _fullPoiBuilt = true;
+                BuildPoiLabels(island, _fullPoiLayer, FullMapSize - FullMapBorder * 2f, 16);
+            }
 
             MatchDirector director = MatchDirector.Instance;
             PlayerNet local = director != null ? director.LocalPlayer : null;
             ZoneController zone = ZoneController.Instance;
 
-            UpdatePlayerArrow(local);
+            UpdatePlayerArrow(local, _playerArrow);
             UpdateZone(local, zone, generated);
+            if (_fullOpen) RefreshFullMap();
         }
 
-        private void UpdatePlayerArrow(PlayerNet local)
+        private void RefreshFullMap()
         {
-            if (_playerArrow == null) return;
+            if (_fullRoot == null || _fullImage == null) return;
+
+            IslandGenerator island = IslandGenerator.Instance;
+            bool generated = island != null && island.Pois != null && island.Pois.Count > 0;
+            if (_mapTexture == null && generated) BuildMapTexture(island);
+            if (generated && !_fullPoiBuilt)
+            {
+                _fullPoiBuilt = true;
+                BuildPoiLabels(island, _fullPoiLayer, FullMapSize - FullMapBorder * 2f, 16);
+            }
+
+            Texture2D want = _mapTexture != null ? _mapTexture : EmptyTexture();
+            if (!ReferenceEquals(_fullImage.texture, want)) _fullImage.texture = want;
+
+            MatchDirector director = MatchDirector.Instance;
+            PlayerNet local = director != null ? director.LocalPlayer : null;
+            ZoneController zone = ZoneController.Instance;
+
+            UpdatePlayerArrow(local, _fullArrow);
+            UpdateZoneRing(_fullZoneRing, zone, generated, FullMapSize - FullMapBorder * 2f);
+        }
+
+        private void UpdatePlayerArrow(PlayerNet local, Image arrow)
+        {
+            if (arrow == null) return;
             bool hasPlayer = local != null;
-            if (_playerArrow.enabled != hasPlayer) _playerArrow.enabled = hasPlayer;
+            if (arrow.enabled != hasPlayer) arrow.enabled = hasPlayer;
             if (!hasPlayer) return;
 
             float yaw = 0f;
             if (local.Cam != null) yaw = local.Cam.YawDeg;
-            _playerArrow.rectTransform.localEulerAngles = new Vector3(0f, 0f, -yaw);
+            arrow.rectTransform.localEulerAngles = new Vector3(0f, 0f, -yaw);
+        }
+
+        private static void UpdateZoneRing(Image ring, ZoneController zone, bool generated, float size)
+        {
+            if (ring == null) return;
+            bool hasZone = zone != null && generated;
+            if (ring.enabled != hasZone) ring.enabled = hasZone;
+            if (!hasZone) return;
+
+            Vector3 center = zone.Center.Value;
+            float radius = Mathf.Max(0f, zone.Radius.Value);
+            float diameter = radius * 2f / GameInfo.MapSizeMeters * size;
+            ring.rectTransform.sizeDelta = new Vector2(diameter, diameter);
+            ring.rectTransform.anchoredPosition = WorldToMap(center.x, center.z, size);
         }
 
         private void UpdateZone(PlayerNet local, ZoneController zone, bool generated)
         {
-            bool hasZone = zone != null && generated;
-            if (_zoneRing != null)
-            {
-                if (_zoneRing.enabled != hasZone) _zoneRing.enabled = hasZone;
-                if (hasZone)
-                {
-                    Vector3 center = zone.Center.Value;
-                    float radius = Mathf.Max(0f, zone.Radius.Value);
-                    float diameter = radius * 2f / GameInfo.MapSizeMeters * MapSize;
-                    _zoneRing.rectTransform.sizeDelta = new Vector2(diameter, diameter);
-                    _zoneRing.rectTransform.anchoredPosition = WorldToMap(center.x, center.z);
-                }
-            }
+            UpdateZoneRing(_zoneRing, zone, generated, MapSize);
 
             if (_warnRoot == null) return;
 
@@ -242,22 +395,21 @@ namespace PubgClone
             }
         }
 
-        private void BuildPoiLabels(IslandGenerator island)
+        private void BuildPoiLabels(IslandGenerator island, RectTransform layer, float size, int fontSize)
         {
-            _poiBuilt = true;
             List<PoiInfo> pois = island.Pois;
-            if (pois == null) return;
+            if (pois == null || layer == null) return;
 
-            float limit = MapSize - 10f;
+            float limit = size - 10f;
             for (int i = 0; i < pois.Count; i++)
             {
                 PoiInfo poi = pois[i];
                 string label = poi.Name ?? "";
-                Text t = UIBuild.Label("Poi" + i, _poiLayer, label, 11, Color.white, TextAnchor.MiddleCenter);
+                Text t = UIBuild.Label("Poi" + i, layer, label, fontSize, Color.white, TextAnchor.MiddleCenter);
                 t.horizontalOverflow = HorizontalWrapMode.Overflow;
                 t.verticalOverflow = VerticalWrapMode.Overflow;
                 PlaceMapChild(t.rectTransform);
-                Vector2 p = WorldToMap(poi.Center.x, poi.Center.z);
+                Vector2 p = WorldToMap(poi.Center.x, poi.Center.z, size);
                 p.x = Mathf.Clamp(p.x, 10f, limit);
                 p.y = Mathf.Clamp(p.y, 10f, limit);
                 t.rectTransform.anchoredPosition = p;
@@ -271,11 +423,11 @@ namespace PubgClone
             rt.pivot = new Vector2(0.5f, 0.5f);
         }
 
-        private static Vector2 WorldToMap(float wx, float wz)
+        private static Vector2 WorldToMap(float wx, float wz, float size)
         {
             float half = GameInfo.MapSizeMeters * 0.5f;
-            float u = (wx + half) / GameInfo.MapSizeMeters * MapSize;
-            float v = (wz + half) / GameInfo.MapSizeMeters * MapSize;
+            float u = (wx + half) / GameInfo.MapSizeMeters * size;
+            float v = (wz + half) / GameInfo.MapSizeMeters * size;
             return new Vector2(u, v);
         }
 

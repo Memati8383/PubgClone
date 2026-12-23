@@ -19,6 +19,8 @@ namespace PubgClone
         public NetworkVariable<bool> MatchOver = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         /// <summary>Seconds since the match went live; server-incremented, read by the results screen.</summary>
         public NetworkVariable<float> MatchSeconds = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<Vector3> AirdropPos = new NetworkVariable<Vector3>(Vector3.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<bool> AirdropActive = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         public readonly List<PlayerNet> Players = new List<PlayerNet>();
         public PlayerNet LocalPlayer { get; private set; }
@@ -29,10 +31,30 @@ namespace PubgClone
 
         private readonly Dictionary<int, PlayerNet> _byId = new Dictionary<int, PlayerNet>();
 
+        // ---- Airdrop ----------------------------------------------------------------
+        private const float AirdropFirstDelay = 90f;
+        private const float AirdropInterval = 120f;
+        private const float AirdropFlightHeight = 20f;
+        private const float AirdropDropSpeed = 4f;
+        private const float AirdropInteractRange = 3f;
+        private static readonly ushort[] AirdropItems = { ItemIds.Bolt98, ItemIds.Helmet3, ItemIds.Vest3 };
+
+        private float _airdropTimer;
+        private bool _airdropTaken;
+        private bool _airdropFalling;
+        private GameObject _airdropVisual;
+        private Transform[] _smokePuffs;
+        private float _smokeTimer;
+        private static Material _smokeMaterial;
+
         private void Update()
         {
-            if (!IsServer) return;
-            if (MatchLive.Value) MatchSeconds.Value += Time.deltaTime;
+            if (IsServer)
+            {
+                if (MatchLive.Value) MatchSeconds.Value += Time.deltaTime;
+                TickAirdropServer();
+            }
+            TickAirdropClient();
         }
 
         private void Awake()
@@ -161,6 +183,8 @@ namespace PubgClone
             SeedValue.Value = seed;
             MatchOver.Value = false;
             MatchSeconds.Value = 0f;
+            _airdropTimer = AirdropFirstDelay;
+            ClearAirdropServer();
             LootSpawner.ClearTaken();
 
             var island = IslandGenerator.Instance != null
@@ -258,6 +282,7 @@ namespace PubgClone
             {
                 MatchOver.Value = true;
                 MatchLive.Value = false;
+                ClearAirdropServer();
             }
         }
 
@@ -265,6 +290,224 @@ namespace PubgClone
         private void NotifyDeathClientRpc(string line)
         {
             HudSignals.Feed(0, line);
+        }
+
+        // ---- Airdrop: server timer, drop, open, client visual ---------------------------
+
+        private void TickAirdropServer()
+        {
+            if (!MatchLive.Value) return;
+
+            _airdropTimer -= Time.deltaTime;
+            if (_airdropTimer <= 0f)
+            {
+                _airdropTimer += AirdropInterval;
+                SpawnAirdropServer();
+            }
+
+            if (!AirdropActive.Value || !_airdropFalling) return;
+
+            Vector3 p = AirdropPos.Value;
+            p.y -= AirdropDropSpeed * Time.deltaTime;
+            float ground = (IslandGenerator.Instance != null ? IslandGenerator.Instance.SampleHeight(p.x, p.z) : 0f) + 0.6f;
+            if (p.y <= ground)
+            {
+                p.y = ground;
+                _airdropFalling = false;
+            }
+            AirdropPos.Value = p;
+        }
+
+        private void SpawnAirdropServer()
+        {
+            ZoneController zone = ZoneController.Instance;
+            Vector3 center = zone != null ? zone.Center.Value : Vector3.zero;
+            float radius = zone != null ? Mathf.Max(1f, zone.Radius.Value) : 150f;
+            Vector2 off = Random.insideUnitCircle * (radius * 0.5f);
+            float x = center.x + off.x;
+            float z = center.z + off.y;
+            float ground = IslandGenerator.Instance != null ? IslandGenerator.Instance.SampleHeight(x, z) : 0f;
+
+            AirdropPos.Value = new Vector3(x, ground + AirdropFlightHeight, z);
+            _airdropTaken = false;
+            _airdropFalling = true;
+            AirdropActive.Value = true;
+            AirdropSpawnClientRpc(AirdropPos.Value);
+        }
+
+        private void ClearAirdropServer()
+        {
+            _airdropFalling = false;
+            _airdropTaken = false;
+            if (!AirdropActive.Value) return;
+            AirdropActive.Value = false;
+            AirdropDespawnClientRpc();
+        }
+
+        private void OpenAirdropServer(PlayerNet player)
+        {
+            if (!IsServer || !AirdropActive.Value || _airdropTaken) return;
+            if (player == null || !player.IsAlive || player.Inventory == null) return;
+            if ((player.transform.position - AirdropPos.Value).sqrMagnitude > AirdropInteractRange * AirdropInteractRange) return;
+
+            _airdropTaken = true;
+            _airdropFalling = false;
+            AirdropActive.Value = false;
+            for (int i = 0; i < AirdropItems.Length; i++)
+            {
+                player.Inventory.ApplyItemServer(AirdropItems[i], 1);
+            }
+            AirdropDespawnClientRpc();
+        }
+
+        private PlayerNet FindPlayerByOwner(ulong clientId)
+        {
+            for (int i = 0; i < Players.Count; i++)
+            {
+                PlayerNet p = Players[i];
+                if (p != null && !p.IsBot.Value && p.OwnerClientId == clientId) return p;
+            }
+            return null;
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void RequestAirdropOpenServerRpc(RpcParams rpcParams = default)
+        {
+            if (!IsServer) return;
+            OpenAirdropServer(FindPlayerByOwner(rpcParams.Receive.SenderClientId));
+        }
+
+        [ClientRpc]
+        private void AirdropSpawnClientRpc(Vector3 pos)
+        {
+            EnsureAirdropVisual(pos);
+            HudSignals.Say("Hava indirimi dustu!");
+        }
+
+        [ClientRpc]
+        private void AirdropDespawnClientRpc()
+        {
+            DestroyAirdropVisual();
+        }
+
+        private void TickAirdropClient()
+        {
+            if (!AirdropActive.Value)
+            {
+                if (_airdropVisual != null) DestroyAirdropVisual();
+                return;
+            }
+
+            EnsureAirdropVisual(AirdropPos.Value);
+            if (_airdropVisual != null)
+            {
+                _airdropVisual.transform.position = AirdropPos.Value;
+                TickAirdropSmoke(Time.deltaTime);
+            }
+
+            PlayerNet lp = LocalPlayer;
+            if (lp == null || !lp.IsAlive || lp.IsBot.Value) return;
+            if (!InputHub.InteractPressed) return;
+            if ((lp.transform.position - AirdropPos.Value).sqrMagnitude > AirdropInteractRange * AirdropInteractRange) return;
+
+            if (IsServer) OpenAirdropServer(lp);
+            else RequestAirdropOpenServerRpc();
+        }
+
+        private void EnsureAirdropVisual(Vector3 pos)
+        {
+            if (_airdropVisual != null) return;
+
+            _airdropVisual = new GameObject("AirdropCrate");
+            _airdropVisual.transform.position = pos;
+            _smokeTimer = 0f;
+
+            GameObject body = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            body.name = "AirdropBody";
+            body.transform.SetParent(_airdropVisual.transform, false);
+            body.transform.localScale = new Vector3(1.2f, 1.2f, 1.2f);
+            Colorize(body, new Color(0.78f, 0.12f, 0.12f));
+            RemoveCollider(body);
+
+            GameObject band = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            band.name = "AirdropBand";
+            band.transform.SetParent(_airdropVisual.transform, false);
+            band.transform.localScale = new Vector3(1.26f, 0.34f, 1.26f);
+            Colorize(band, Color.white);
+            RemoveCollider(band);
+
+            _smokePuffs = new Transform[3];
+            Material smoke = GetSmokeMaterial();
+            for (int i = 0; i < _smokePuffs.Length; i++)
+            {
+                GameObject puff = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                puff.name = "Smoke" + i;
+                puff.transform.SetParent(_airdropVisual.transform, false);
+                float s = 0.34f - i * 0.06f;
+                puff.transform.localScale = new Vector3(s, s, s);
+                puff.transform.localPosition = new Vector3(0f, 1.0f + i * 0.45f, 0f);
+                RemoveCollider(puff);
+                Renderer r = puff.GetComponent<Renderer>();
+                if (r != null && smoke != null) r.sharedMaterial = smoke;
+                _smokePuffs[i] = puff.transform;
+            }
+        }
+
+        private void DestroyAirdropVisual()
+        {
+            if (_airdropVisual != null) Destroy(_airdropVisual);
+            _airdropVisual = null;
+            _smokePuffs = null;
+        }
+
+        private void TickAirdropSmoke(float dt)
+        {
+            _smokeTimer += dt;
+            if (_smokePuffs == null) return;
+            for (int i = 0; i < _smokePuffs.Length; i++)
+            {
+                Transform t = _smokePuffs[i];
+                if (t == null) continue;
+                float phase = (_smokeTimer * 0.6f + i * 0.55f) % 2.4f;
+                t.localPosition = new Vector3(Mathf.Sin(phase * 1.7f + i) * 0.12f, 0.9f + phase * 1.4f, 0f);
+                float s = Mathf.Lerp(0.34f, 0.14f, phase / 2.4f);
+                t.localScale = new Vector3(s, s, s);
+            }
+        }
+
+        private static void Colorize(GameObject go, Color color)
+        {
+            Renderer r = go.GetComponent<Renderer>();
+            if (r != null) r.sharedMaterial = MaterialCache.Get(color);
+        }
+
+        private static void RemoveCollider(GameObject go)
+        {
+            Collider c = go.GetComponent<Collider>();
+            if (c != null) Destroy(c);
+        }
+
+        private static Material GetSmokeMaterial()
+        {
+            if (_smokeMaterial != null) return _smokeMaterial;
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit");
+            if (sh == null) sh = Shader.Find("Standard");
+            if (sh == null) sh = Shader.Find("Sprites/Default");
+            if (sh == null) return null;
+
+            Material m = new Material(sh);
+            Color c = new Color(0.9f, 0.15f, 0.15f, 0.38f);
+            m.color = c;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+            if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 0f);
+            if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.renderQueue = 3000;
+            _smokeMaterial = m;
+            return _smokeMaterial;
         }
 
         // ---- Owner-side helpers ----------------------------------------------------------

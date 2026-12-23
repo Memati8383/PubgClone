@@ -15,6 +15,18 @@ namespace PubgClone
         private const float PoolMinDistance = 1.5f;
         private const float PoolMaxDistance = 120f;
 
+        // Listener-distance audibility: full volume inside 60 m, linear taper to 25% at 120 m, silent past it.
+        private const float HearFullDistance = 60f;
+        private const float HearMaxDistance = 120f;
+        private const float HearFarScale = 0.25f;
+
+        // Separate pool for far-off gunfire: 250 m reach, fixed 0.25 volume and 0.7 pitch.
+        private const int DistantPoolSize = 4;
+        private const float DistantMinDistance = 10f;
+        private const float DistantMaxDistance = 250f;
+        private const float DistantVolume = 0.25f;
+        private const float DistantPitch = 0.7f;
+
         public static GameAudio Instance { get; private set; }
 
         private static AudioClip _gunshotClip;
@@ -56,8 +68,11 @@ namespace PubgClone
         }
 
         private readonly List<AudioSource> _pool = new List<AudioSource>(PoolSize);
+        private readonly List<AudioSource> _distantPool = new List<AudioSource>(DistantPoolSize);
         private int _poolCursor;
+        private int _distantCursor;
         private AudioSource _oneShot2D;
+        private Transform _listenerTf;
         private AudioSource _windSource;
         private AudioSource _zoneHumSource;
         private AudioSource _planeSource;
@@ -104,9 +119,28 @@ namespace PubgClone
         public void PlayGunshot(Vector3 pos, float volume, bool isBolt)
         {
             if (!_initialized) Init();
+            float gain = DistanceGain(pos, volume);
+            if (gain <= 0f) return;
             AudioClip clip = isBolt ? _gunshotBoltClip : _gunshotClip;
             float pitch = isBolt ? Random.Range(0.94f, 1.02f) : Random.Range(0.95f, 1.05f);
-            PlayAt(pos, clip, volume, pitch);
+            PlayAt(pos, clip, gain, pitch);
+        }
+
+        /// <summary>Far gunfire: same shot clip, thin and dull, through a 250 m pool.</summary>
+        public void PlayDistantGunshot(Vector3 pos)
+        {
+            if (!_initialized) Init();
+            if (_distantPool.Count == 0 || _gunshotClip == null) return;
+
+            AudioSource src = _distantPool[_distantCursor];
+            _distantCursor++;
+            if (_distantCursor >= _distantPool.Count) _distantCursor = 0;
+
+            src.transform.position = pos;
+            if (src.clip != _gunshotClip) src.clip = _gunshotClip;
+            src.volume = DistantVolume;
+            src.pitch = DistantPitch;
+            src.Play();
         }
 
         /// <summary>Surface: 0 dirt, 1 grass, 2 concrete, 3 wood.</summary>
@@ -120,11 +154,13 @@ namespace PubgClone
         public void PlayGunshot(Vector3 pos, float volume, ushort weaponId)
         {
             if (!_initialized) Init();
+            float gain = DistanceGain(pos, volume);
+            if (gain <= 0f) return;
             AudioClip clip = _gunshotClip;
             if (weaponId == ItemIds.Smg9) clip = _gunshotSmgClip;
             else if (weaponId == ItemIds.Pistol92) clip = _gunshotPistolClip;
             else if (weaponId == ItemIds.Bolt98) clip = _gunshotBoltClip;
-            PlayAt(pos, clip, volume, Random.Range(0.95f, 1.05f));
+            PlayAt(pos, clip, gain, Random.Range(0.95f, 1.05f));
         }
 
         public void PlayReload(Vector3 pos, ushort weaponId)
@@ -195,7 +231,25 @@ namespace PubgClone
         public void PlayHit(Vector3 pos)
         {
             if (!_initialized) Init();
-            PlayAt(pos, _hitClip, 0.9f, Random.Range(0.95f, 1.05f));
+            float gain = DistanceGain(pos, 0.9f);
+            if (gain <= 0f) return;
+            PlayAt(pos, _hitClip, gain, Random.Range(0.95f, 1.05f));
+        }
+
+        /// <summary>0 past 120 m, untouched under 60 m, linear down to 25% at 120 m.</summary>
+        private float DistanceGain(Vector3 pos, float volume)
+        {
+            if (_listenerTf == null)
+            {
+                AudioListener listener = Object.FindAnyObjectByType<AudioListener>();
+                if (listener != null) _listenerTf = listener.transform;
+            }
+            Vector3 listenerPos = _listenerTf != null ? _listenerTf.position : Vector3.zero;
+            float dist = Vector3.Distance(listenerPos, pos);
+            if (dist > HearMaxDistance) return 0f;
+            if (dist <= HearFullDistance) return volume;
+            float t = (dist - HearFullDistance) / (HearMaxDistance - HearFullDistance);
+            return volume * Mathf.Lerp(1f, HearFarScale, t);
         }
 
         public void PlayReload(Vector3 pos)
@@ -235,6 +289,7 @@ namespace PubgClone
 
             EnsureClips();
             BuildPool();
+            BuildDistantPool();
             BuildOneShotAndLoops();
         }
 
@@ -254,6 +309,25 @@ namespace PubgClone
                 src.dopplerLevel = 0f;
                 src.volume = 1f;
                 _pool.Add(src);
+            }
+        }
+
+        private void BuildDistantPool()
+        {
+            for (int i = 0; i < DistantPoolSize; i++)
+            {
+                var child = new GameObject("DistantPooled3D_" + i);
+                child.transform.SetParent(transform, false);
+                var src = child.AddComponent<AudioSource>();
+                src.playOnAwake = false;
+                src.loop = false;
+                src.spatialBlend = 1f;
+                src.rolloffMode = AudioRolloffMode.Logarithmic;
+                src.minDistance = DistantMinDistance;
+                src.maxDistance = DistantMaxDistance;
+                src.dopplerLevel = 0f;
+                src.volume = 1f;
+                _distantPool.Add(src);
             }
         }
 

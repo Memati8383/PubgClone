@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace PubgClone
@@ -9,6 +10,8 @@ namespace PubgClone
         private const int FeedLineCount = 5;
         private const float FeedLife = 4f;
         private const float ToastLife = 2.5f;
+        private const int ScoreRows = 20;
+        private const float ScoreRowHeight = 17f;
 
         private static readonly Color SlotActive = UIBuild.AccentDim;
         private static readonly Color SlotInactive = new Color(1f, 1f, 1f, 0.04f);
@@ -41,6 +44,15 @@ namespace PubgClone
         private bool _vignetteOn;
         private MinimapPanel _minimap;
 
+        private GameObject _scoreRoot;
+        private readonly GameObject[] _scoreRows = new GameObject[ScoreRows];
+        private readonly Image[] _scoreRowBg = new Image[ScoreRows];
+        private readonly Text[] _scoreName = new Text[ScoreRows];
+        private readonly Text[] _scoreKills = new Text[ScoreRows];
+        private readonly Text[] _scoreHealth = new Text[ScoreRows];
+        private readonly Text[] _scoreTag = new Text[ScoreRows];
+        private bool _scoreVisible;
+
         private bool _subscribed;
 
         public override void Build(RectTransform parent)
@@ -55,7 +67,50 @@ namespace PubgClone
             BuildGear();
             BuildKillFeed();
             BuildPromptAndToast();
+            BuildScoreboard();
             _minimap = MinimapPanel.Create(Root);
+        }
+
+        private void BuildScoreboard()
+        {
+            Image panel = UIBuild.Img("Scoreboard", Root, new Color(0.02f, 0.02f, 0.03f, 0.86f));
+            UIBuild.Place(panel.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(520f, 420f));
+            _scoreRoot = panel.gameObject;
+            Transform t = panel.transform;
+            Vector2 tl = new Vector2(0f, 1f);
+
+            Text title = UIBuild.Label("ScoreTitle", t, "SKORBORD", 16, UIBuild.White, TextAnchor.MiddleLeft, FontStyle.Bold);
+            UIBuild.Place(title.rectTransform, tl, tl, new Vector2(14f, -8f), new Vector2(220f, 20f));
+
+            Text headName = UIBuild.Label("HeadName", t, "OYUNCU", 13, UIBuild.Dim, TextAnchor.MiddleLeft);
+            UIBuild.Place(headName.rectTransform, tl, tl, new Vector2(14f, -34f), new Vector2(286f, 18f));
+            Text headKills = UIBuild.Label("HeadKills", t, "KILL", 13, UIBuild.Dim, TextAnchor.MiddleRight);
+            UIBuild.Place(headKills.rectTransform, tl, tl, new Vector2(306f, -34f), new Vector2(60f, 18f));
+            Text headHp = UIBuild.Label("HeadHp", t, "CAN", 13, UIBuild.Dim, TextAnchor.MiddleRight);
+            UIBuild.Place(headHp.rectTransform, tl, tl, new Vector2(382f, -34f), new Vector2(70f, 18f));
+            Text headTag = UIBuild.Label("HeadTag", t, "TIP", 13, UIBuild.Dim, TextAnchor.MiddleCenter);
+            UIBuild.Place(headTag.rectTransform, tl, tl, new Vector2(456f, -34f), new Vector2(50f, 18f));
+
+            for (int i = 0; i < ScoreRows; i++)
+            {
+                Image row = UIBuild.Img("ScoreRow" + i, t, new Color(1f, 1f, 1f, 0f));
+                UIBuild.Place(row.rectTransform, tl, tl, new Vector2(10f, -56f - i * ScoreRowHeight), new Vector2(500f, 16f));
+                _scoreRows[i] = row.gameObject;
+                _scoreRowBg[i] = row;
+
+                _scoreName[i] = UIBuild.Label("Name", row.transform, "", 14, UIBuild.White, TextAnchor.MiddleLeft);
+                UIBuild.Place(_scoreName[i].rectTransform, tl, tl, new Vector2(4f, 0f), new Vector2(286f, 16f));
+                _scoreKills[i] = UIBuild.Label("Kills", row.transform, "", 14, UIBuild.White, TextAnchor.MiddleRight);
+                UIBuild.Place(_scoreKills[i].rectTransform, tl, tl, new Vector2(296f, 0f), new Vector2(60f, 16f));
+                _scoreHealth[i] = UIBuild.Label("Health", row.transform, "", 14, UIBuild.White, TextAnchor.MiddleRight);
+                UIBuild.Place(_scoreHealth[i].rectTransform, tl, tl, new Vector2(372f, 0f), new Vector2(70f, 16f));
+                _scoreTag[i] = UIBuild.Label("Tag", row.transform, "", 14, UIBuild.Dim, TextAnchor.MiddleCenter);
+                UIBuild.Place(_scoreTag[i].rectTransform, tl, tl, new Vector2(446f, 0f), new Vector2(50f, 16f));
+
+                row.gameObject.SetActive(false);
+            }
+            _scoreRoot.SetActive(false);
         }
 
         private void BuildVignette()
@@ -205,6 +260,8 @@ namespace PubgClone
             }
             _toastOn = false;
             if (_toastRoot != null) _toastRoot.SetActive(false);
+            _scoreVisible = false;
+            if (_scoreRoot != null) _scoreRoot.SetActive(false);
             OnPrompt(HudSignals.Prompt);
             SetVignette(false);
         }
@@ -216,6 +273,8 @@ namespace PubgClone
             _toastOn = false;
             if (_toastRoot != null) _toastRoot.SetActive(false);
             if (_promptRoot != null) _promptRoot.SetActive(false);
+            _scoreVisible = false;
+            if (_scoreRoot != null) _scoreRoot.SetActive(false);
             SetVignette(false);
         }
 
@@ -264,6 +323,7 @@ namespace PubgClone
 
         public override void Tick(float dt)
         {
+            TickScoreboard();
             float now = Time.unscaledTime;
 
             for (int i = 0; i < FeedLineCount; i++)
@@ -334,6 +394,60 @@ namespace PubgClone
 
             bool outside = zp != null && zp.IsSpawned && zp.IsOutside(p.transform.position);
             SetVignette(outside);
+        }
+
+        private void TickScoreboard()
+        {
+            Keyboard kb = Keyboard.current;
+            bool show = kb != null && kb.tabKey.isPressed;
+            if (show != _scoreVisible)
+            {
+                _scoreVisible = show;
+                if (_scoreRoot != null && _scoreRoot.activeSelf != show) _scoreRoot.SetActive(show);
+            }
+            if (!show) return;
+
+            MatchDirector d = MatchDirector.Instance;
+            int count = 0;
+            if (d != null)
+            {
+                var players = d.Players;
+                for (int i = 0; i < players.Count && count < ScoreRows; i++)
+                {
+                    PlayerNet p = players[i];
+                    if (p == null) continue;
+                    FillScoreRow(count, p, d);
+                    count++;
+                }
+            }
+            for (int i = count; i < ScoreRows; i++)
+            {
+                if (_scoreRows[i] != null && _scoreRows[i].activeSelf) _scoreRows[i].SetActive(false);
+            }
+        }
+
+        private void FillScoreRow(int row, PlayerNet p, MatchDirector d)
+        {
+            GameObject go = _scoreRows[row];
+            if (go == null) return;
+            if (!go.activeSelf) go.SetActive(true);
+
+            bool self = d != null && d.LocalPlayer == p;
+            bool bot = p.IsBot.Value;
+            string name = p.Nameplate.Value.ToString();
+            if (string.IsNullOrEmpty(name)) name = bot ? "Bot" : "Oyuncu";
+
+            _scoreName[row].text = name;
+            _scoreKills[row].text = p.Kills.Value.ToString();
+            _scoreHealth[row].text = Mathf.CeilToInt(Mathf.Max(0f, p.Health.Value)).ToString();
+            _scoreTag[row].text = bot ? "BOT" : "";
+
+            Color c = self ? UIBuild.Accent : (p.IsAlive ? UIBuild.White : new Color(1f, 1f, 1f, 0.35f));
+            _scoreName[row].color = c;
+            _scoreKills[row].color = c;
+            _scoreHealth[row].color = p.IsAlive ? c : UIBuild.Danger;
+            _scoreTag[row].color = bot ? UIBuild.Dim : c;
+            _scoreRowBg[row].color = self ? new Color(0.95f, 0.62f, 0.15f, 0.18f) : new Color(1f, 1f, 1f, 0f);
         }
 
         private void UpdateSlot(int slot, ushort weaponId, int mag, bool active)

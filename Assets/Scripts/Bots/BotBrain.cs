@@ -1,15 +1,29 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace PubgClone
 {
     /// <summary>
-    /// Server-side bot. Four states: fall, patrol, loot, fight. No NavMesh — the island is open
-    /// and the CharacterController slides off geometry, so steering straight at a waypoint plus a
-    /// short stuck timer is enough for a prototype.
+    /// Server-side bot. Five states: fall, patrol, loot, fight (retreat is a sub-mode of fight).
+    /// No NavMesh — the island is open and the CharacterController slides off geometry, so steering
+    /// straight at a waypoint plus a short stuck timer is enough for a prototype.
     /// </summary>
     public class BotBrain : MonoBehaviour
     {
         private enum State { Falling, Patrol, Loot, Fight }
+
+        // --- tuning ---
+        private const float EnemyRange = 70f;          // was 58 — bots see a bit further now
+        private const float ReactionDelay = 0.6f;      // s, human-ish first-shot delay on a fresh target
+        private const float FireRateScaleMin = 1.10f;  // extra multiplier on top of the weapon RPM
+        private const float FireRateScaleMax = 1.75f;
+        private const float LootSearchRadius = 30f;
+        private const float LootTakeDist = 2f;
+        private const float LootScanInterval = 1f;     // OverlapSphere once a second, never per frame
+        private const float RetreatHealth = 35f;
+        private const float RetreatSeconds = 3f;       // hold fire this long
+        private const float RetreatResumeDist = 12f;   // stop backing off once this far from the enemy
+        private const float RetreatCooldown = 5f;      // s after a retreat before another is allowed
 
         private PlayerNet _net;
         private PlayerMotor _motor;
@@ -22,10 +36,20 @@ namespace PubgClone
         private float _stuckTimer;
         private Vector3 _lastPos;
         private PlayerNet _enemy;
+        private PlayerNet _lastEnemy;
         private float _thinkTimer;
         private float _strafePhase;
         private float _airTime;
         private bool _recovered;
+
+        // Loot state
+        private float _lootScanAt;
+        private LootPickup _loot;
+        private readonly HashSet<uint> _ignoredLoot = new HashSet<uint>();
+
+        // Retreat state
+        private float _retreatUntil;
+        private float _nextRetreatAt;
 
         public void InitServer(PlayerNet net)
         {
@@ -43,6 +67,13 @@ namespace PubgClone
             _retargetTimer = 0f;
             _state = State.Falling;
             _strafePhase = Random.Range(0f, 6.28f);
+            _lootScanAt = 0f;
+            _loot = null;
+            _enemy = null;
+            _lastEnemy = null;
+            _retreatUntil = 0f;
+            _nextRetreatAt = 0f;
+            _ignoredLoot.Clear();
         }
 
         private void Update()
@@ -102,12 +133,25 @@ namespace PubgClone
         {
             if (_state == State.Falling && _motor != null)
             {
-                if (_motor.IsGrounded) { _state = State.Patrol; _retargetTimer = 0f; }
+                if (_motor.IsGrounded) { _state = State.Patrol; _retargetTimer = 0f; _lootScanAt = 0f; }
                 return;
             }
 
+            EvaluateWeapon();
+
             _enemy = FindEnemy();
-            if (_enemy != null) { _state = State.Fight; return; }
+            if (_enemy != null)
+            {
+                // Insan gibi: yeni hedefe ilk atis hemen degil, kisa bir tepki gecikmesiyle.
+                if (_lastEnemy != _enemy)
+                {
+                    _lastEnemy = _enemy;
+                    _fireTimer = Mathf.Max(_fireTimer, ReactionDelay);
+                }
+                _state = State.Fight;
+                return;
+            }
+            _lastEnemy = null;
 
             var zone = ZoneController.Instance;
             if (zone != null && zone.IsOutside(transform.position, 12f))
@@ -118,15 +162,124 @@ namespace PubgClone
                 return;
             }
 
-            if (_state == State.Fight) _state = State.Patrol;
+            // Loot: saniyede bir tarama, 30 m icindeki en yakin sandik hedef.
+            if (Time.time >= _lootScanAt)
+            {
+                ScanLoot();
+            }
+
+            if (_loot != null)
+            {
+                _state = State.Loot;
+                _target = _loot.transform.position;
+                return;
+            }
+
+            if (_state == State.Fight || _state == State.Loot) _state = State.Patrol;
         }
+
+        // ---- Loot ----
+
+        private void ScanLoot()
+        {
+            _lootScanAt = Time.time + LootScanInterval;
+            _loot = null;
+            if (_inv == null) return;
+
+            if (_ignoredLoot.Count > 64) _ignoredLoot.Clear();
+
+            var hits = Physics.OverlapSphere(transform.position, LootSearchRadius, GameInfo.MaskLoot, QueryTriggerInteraction.Collide);
+            float best = float.MaxValue;
+            for (int i = 0; i < hits.Length; i++)
+            {
+                var pickup = hits[i].GetComponentInParent<LootPickup>();
+                if (pickup == null) continue;
+                if (LootSpawner.IsTaken(pickup.LootId)) continue;
+                if (_ignoredLoot.Contains(pickup.LootId)) continue;
+                float d = (pickup.transform.position - transform.position).sqrMagnitude;
+                if (d < best)
+                {
+                    best = d;
+                    _loot = pickup;
+                }
+            }
+        }
+
+        /// <summary>Bot server-owned: itemi dogrudan uygular, sandigi alinmis isaretler ve kaldirir.</summary>
+        private void TryTakeLoot()
+        {
+            if (_loot == null || _inv == null || !_inv.IsServer) return;
+
+            if (LootSpawner.IsTaken(_loot.LootId))
+            {
+                _loot = null;
+                _lootScanAt = Time.time + LootScanInterval;
+                return;
+            }
+
+            bool applied = _inv.ApplyItemServer(_loot.ItemId, _loot.Amount);
+            if (applied)
+            {
+                LootSpawner.MarkTaken(_loot.LootId);
+                Destroy(_loot.gameObject);
+            }
+            else
+            {
+                // Envanter dolu (orn. iki silah slotu da dolu) — bu sandigi atla.
+                _ignoredLoot.Add(_loot.LootId);
+            }
+            _loot = null;
+            _lootScanAt = Time.time + LootScanInterval;
+        }
+
+        // ---- Weapon choice ----
+
+        private static int WeaponRank(ushort id)
+        {
+            if (id == ItemIds.Bolt98) return 4;
+            if (id == ItemIds.Ar47) return 3;
+            if (id == ItemIds.Smg9) return 2;
+            if (id == ItemIds.Pistol92) return 1;
+            return 0;
+        }
+
+        /// <summary>Bitmis silahi birak, veya diger slottaki daha iyi silaha gec. Sadece server.</summary>
+        private void EvaluateWeapon()
+        {
+            if (_inv == null || !_inv.IsServer) return;
+
+            int slot = _inv.ActiveSlot.Value;
+            ushort active = _inv.ActiveWeaponId;
+            ushort other = slot == 0 ? _inv.Weapon1.Value : _inv.Weapon0.Value;
+            if (other == ItemIds.None) return;
+
+            var activeDef = Items.Get(active);
+            var otherDef = Items.Get(other);
+            if (otherDef == null) return;
+
+            int activeMag = _inv.ActiveMag;
+            int activeReserve = activeDef != null ? _inv.AmmoFor(activeDef.AmmoId) : 0;
+            int otherMag = slot == 0 ? _inv.Mag1.Value : _inv.Mag0.Value;
+            int otherReserve = _inv.AmmoFor(otherDef.AmmoId);
+
+            bool activeDry = activeDef == null || (activeMag <= 0 && activeReserve <= 0);
+            bool otherUsable = otherMag > 0 || otherReserve > 0;
+            if (!otherUsable) return;
+
+            if (activeDry || WeaponRank(other) > WeaponRank(active))
+            {
+                _inv.SwitchSlot();
+            }
+        }
+
+        // ---- Targeting ----
 
         private PlayerNet FindEnemy()
         {
             var director = MatchDirector.Instance;
             if (director == null) return null;
             PlayerNet best = null;
-            float bestDist = 58f * 58f;
+            float bestDist = EnemyRange * EnemyRange;
 
             for (int i = 0; i < director.Players.Count; i++)
             {
@@ -152,6 +305,8 @@ namespace PubgClone
             {
                 Vector3 to = _enemy.transform.position - transform.position;
                 to.y = 0f;
+                float dist = to.magnitude;
+
                 if (to.sqrMagnitude > 0.01f)
                 {
                     float yaw = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
@@ -159,13 +314,32 @@ namespace PubgClone
                     _motor.Yaw = yaw;
                 }
 
-                // Keep a little distance and strafe so bots are not statues.
-                float dist = to.magnitude;
-                Vector2 move = dist > 22f ? new Vector2(0f, 1f) : dist < 8f ? new Vector2(0f, -1f) : new Vector2(Mathf.Sin(Time.time * 2f + _strafePhase), 0f);
-                _motor.TickBot(move, false, dt);
+                // Geri cekilme: can 35 altinda ve dusman gorunurken 8-14 m uzaklas, 3 sn ates etme.
+                if (_net.Health.Value < RetreatHealth && Time.time >= _nextRetreatAt)
+                {
+                    _retreatUntil = Time.time + RetreatSeconds;
+                    _nextRetreatAt = _retreatUntil + RetreatCooldown;
+                }
+                bool retreating = Time.time < _retreatUntil;
 
-                _fireTimer -= dt;
-                if (_fireTimer <= 0f) FireAt(_enemy);
+                Vector2 move;
+                if (retreating)
+                {
+                    // Geri geri: move negatif. Yeterince uzaklastiysa dur ve yan adim at.
+                    move = dist < RetreatResumeDist ? new Vector2(0f, -1f) : new Vector2(Mathf.Sin(Time.time * 2f + _strafePhase), 0f);
+                }
+                else
+                {
+                    // Keep a little distance and strafe so bots are not statues.
+                    move = dist > 22f ? new Vector2(0f, 1f) : dist < 8f ? new Vector2(0f, -1f) : new Vector2(Mathf.Sin(Time.time * 2f + _strafePhase), 0f);
+                }
+                _motor.TickBot(move, retreating, dt);
+
+                if (!retreating)
+                {
+                    _fireTimer -= dt;
+                    if (_fireTimer <= 0f) FireAt(_enemy);
+                }
                 return;
             }
 
@@ -174,6 +348,53 @@ namespace PubgClone
                 _motor.TickBot(Vector2.zero, false, dt);
                 return;
             }
+
+            if (_state == State.Loot && _loot != null)
+            {
+                Vector3 toLoot = _loot.transform.position - transform.position;
+                toLoot.y = 0f;
+                float lootDist = toLoot.magnitude;
+
+                if (lootDist <= LootTakeDist)
+                {
+                    TryTakeLoot();
+                    _motor.TickBot(Vector2.zero, false, dt);
+                    _stuckTimer = 0f;
+                    _lastPos = transform.position;
+                    return;
+                }
+
+                if (lootDist > 0.01f)
+                {
+                    float lootYaw = Mathf.Atan2(toLoot.x, toLoot.z) * Mathf.Rad2Deg;
+                    _motor.Yaw = Mathf.MoveTowardsAngle(_motor.Yaw, lootYaw, 220f * dt);
+                    transform.rotation = Quaternion.Euler(0f, _motor.Yaw, 0f);
+                }
+                _motor.TickBot(new Vector2(0f, 1f), true, dt);
+
+                // Sandiga giderken bir geometriye takildiysa o sandigi atla, digerine gec.
+                if ((transform.position - _lastPos).sqrMagnitude < 0.04f)
+                {
+                    _stuckTimer += dt;
+                    if (_stuckTimer > 1.5f)
+                    {
+                        _stuckTimer = 0f;
+                        if (_loot != null) _ignoredLoot.Add(_loot.LootId);
+                        _loot = null;
+                        _lootScanAt = Time.time + LootScanInterval;
+                        _state = State.Patrol;
+                        _retargetTimer = 0f;
+                    }
+                }
+                else
+                {
+                    _stuckTimer = 0f;
+                }
+                _lastPos = transform.position;
+                return;
+            }
+
+            if (_state == State.Loot) _state = State.Patrol;
 
             if (_retargetTimer <= 0f || _target == Vector3.zero)
             {
@@ -226,7 +447,8 @@ namespace PubgClone
                 return;
             }
 
-            _fireTimer = 60f / Mathf.Max(1f, def.Rpm) * Random.Range(1.0f, 1.8f);
+            // Ates hizi biraz yavaslatildi — insan gibi, tam RPM degil.
+            _fireTimer = 60f / Mathf.Max(1f, def.Rpm) * Random.Range(FireRateScaleMin, FireRateScaleMax);
 
             if (_inv.ActiveMag <= 0)
             {
