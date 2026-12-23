@@ -3,17 +3,22 @@ using UnityEngine.UI;
 
 namespace PubgClone
 {
-    /// <summary>End-of-match screen: placement, survivor/death counts and the way back to the menu.</summary>
+    /// <summary>End-of-match screen: big placement header, 2x2 stat cards and the way back to the menu.</summary>
     public class ResultsPanel : UIPanel
     {
         private const string MatchesKey = "pubg.matches";
         private const string KillsKey = "pubg.kills";
         private const string BestKey = "pubg.best";
         private const int NoBest = 99;
+        private const string HashTag = "<color=#F29E26>#</color>";
 
         private readonly GameUI _ui;
+        private Text _placementText;
         private Text _subText;
-        private Text _statsText;
+        private Text _killValue;
+        private Text _timeValue;
+        private Text _aliveValue;
+        private Text _totalValue;
         private bool _saved;
 
         public ResultsPanel(GameUI ui)
@@ -26,30 +31,68 @@ namespace PubgClone
             Root = UIBuild.Node("ResultsPanel", parent);
             UIBuild.Stretch(Root);
 
-            Image bg = UIBuild.Img("Bg", Root, UIBuild.ModalBg, true);
-            UIBuild.Stretch(bg.rectTransform);
+            UIBuild.Backdrop(Root, true);
+            UIBuild.PanelHeader(Root, "SONUC");
+            BuildHeader();
+            BuildStatsGrid();
+            BuildMenuButton();
+            UIBuild.Footer(Root);
+        }
 
-            Image card = UIBuild.Img("Card", Root, UIBuild.PanelBg);
-            UIBuild.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                Vector2.zero, new Vector2(820f, 580f));
-            Transform c = card.transform;
-            Vector2 cTop = new Vector2(0.5f, 1f);
+        private void BuildHeader()
+        {
+            Vector2 top = new Vector2(0.5f, 1f);
 
-            Text title = UIBuild.Label("Title", c, "MAC BITTI", 72, UIBuild.White, TextAnchor.MiddleCenter, FontStyle.Bold);
-            UIBuild.Place(title.rectTransform, cTop, cTop, new Vector2(0f, -40f), new Vector2(760f, 90f));
+            _placementText = UIBuild.Label("Placement", Root, HashTag + "1 / 20", 96, UIBuild.White,
+                TextAnchor.MiddleCenter, FontStyle.Bold);
+            _placementText.supportRichText = true;
+            _placementText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIBuild.Place(_placementText.rectTransform, top, top, new Vector2(0f, -84f), new Vector2(700f, 132f));
 
-            Image underline = UIBuild.Img("Underline", c, UIBuild.Accent);
-            UIBuild.Place(underline.rectTransform, cTop, cTop, new Vector2(0f, -136f), new Vector2(320f, 6f));
+            _subText = UIBuild.Label("Sub", Root, "MAC BITTI", 34, UIBuild.Accent,
+                TextAnchor.MiddleCenter, FontStyle.Bold);
+            _subText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIBuild.Place(_subText.rectTransform, top, top, new Vector2(0f, -222f), new Vector2(700f, 52f));
+        }
 
-            _subText = UIBuild.Label("Sub", c, "", 40, UIBuild.Accent, TextAnchor.MiddleCenter, FontStyle.Bold);
-            UIBuild.Place(_subText.rectTransform, cTop, cTop, new Vector2(0f, -170f), new Vector2(760f, 56f));
+        private void BuildStatsGrid()
+        {
+            RectTransform grid = UIBuild.Node("StatsGrid", Root);
+            UIBuild.Place(grid, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(0f, -36f), new Vector2(560f, 272f));
+            Vector2 tl = new Vector2(0f, 1f);
 
-            _statsText = UIBuild.Label("Stats", c, "", 28, UIBuild.White, TextAnchor.UpperCenter);
-            UIBuild.Place(_statsText.rectTransform, cTop, cTop, new Vector2(0f, -250f), new Vector2(720f, 180f));
+            _killValue = MakeStatCard(grid, "CardKill", "KILL", tl, new Vector2(0f, 0f), new Vector2(272f, 128f));
+            _timeValue = MakeStatCard(grid, "CardTime", "SURE", tl, new Vector2(288f, 0f), new Vector2(272f, 128f));
+            _aliveValue = MakeStatCard(grid, "CardAlive", "KALAN", tl, new Vector2(0f, -144f), new Vector2(272f, 128f));
+            _totalValue = MakeStatCard(grid, "CardTotal", "TOPLAM", tl, new Vector2(288f, -144f), new Vector2(272f, 128f));
+        }
 
-            Button menuBtn = UIBuild.Btn(c, "MenuBtn", "MENUYE DON", UIBuild.Accent, UIBuild.Ink, 32, OnMenuClicked, out _);
+        private static Text MakeStatCard(Transform parent, string name, string caption, Vector2 anchor,
+            Vector2 pos, Vector2 size)
+        {
+            Image card = UIBuild.Card(name, parent, anchor, anchor, pos, size, UIBuild.CardBg);
+            Transform ct = card.transform;
+            Vector2 tl = new Vector2(0f, 1f);
+
+            Text cap = UIBuild.Label("Caption", ct, caption, 12, UIBuild.Muted,
+                TextAnchor.MiddleLeft, FontStyle.Bold);
+            cap.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIBuild.Place(cap.rectTransform, tl, tl, new Vector2(18f, -16f), new Vector2(236f, 16f));
+
+            Text value = UIBuild.Label("Value", ct, "0", 32, UIBuild.White,
+                TextAnchor.MiddleLeft, FontStyle.Bold);
+            value.horizontalOverflow = HorizontalWrapMode.Overflow;
+            UIBuild.Place(value.rectTransform, tl, tl, new Vector2(18f, -48f), new Vector2(236f, 56f));
+            return value;
+        }
+
+        private void BuildMenuButton()
+        {
+            Button menuBtn = UIBuild.Btn(Root, "MenuBtn", "MENUYE DON", UIBuild.Accent, UIBuild.Ink, 30,
+                OnMenuClicked, out _);
             UIBuild.Place(menuBtn.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
-                new Vector2(0f, 46f), new Vector2(380f, 80f));
+                new Vector2(0f, 60f), new Vector2(420f, 76f));
         }
 
         public override void OnShow()
@@ -61,6 +104,11 @@ namespace PubgClone
         public override void OnHide()
         {
             _saved = false;
+        }
+
+        public override void Dispose()
+        {
+            OnHide();
         }
 
         /// <summary>Writes the match totals once per showing so a re-render never double counts.</summary>
@@ -92,8 +140,9 @@ namespace PubgClone
             MatchDirector d = MatchDirector.Instance;
             if (d == null || !d.IsSpawned)
             {
-                _subText.text = "MAC BITTI";
-                _statsText.text = "";
+                if (_placementText != null) _placementText.text = HashTag + "- / " + GameInfo.MaxPlayers;
+                if (_subText != null) _subText.text = "MAC BITTI";
+                SetValues("0", "00:00", "0", "0");
                 return;
             }
 
@@ -101,29 +150,37 @@ namespace PubgClone
             bool alive = lp != null && lp.IsAlive;
             int aliveCount = d.AliveCount.Value;
             int registered = 0;
-            int dead = 0;
             if (d.Players != null)
             {
                 for (int i = 0; i < d.Players.Count; i++)
                 {
                     PlayerNet p = d.Players[i];
-                    if (p == null) continue;
-                    registered++;
-                    if (!p.IsAlive) dead++;
+                    if (p != null) registered++;
                 }
             }
 
-            int total = registered;
+            int total = registered > 0 ? registered : GameInfo.MaxPlayers;
             int kills = lp != null ? lp.Kills.Value : 0;
             float seconds = d.MatchSeconds.Value;
             int placement = alive ? 1 : Mathf.Max(1, aliveCount + 1);
-            _subText.text = alive ? "ZAFER!   #1" : "ELENDIN   #" + placement;
 
-            string stats = "Kill: " + kills + "    Siralama: #" + placement +
-                           "\nHayatta kalma: " + FormatTime(seconds) +
-                           "\nKalan oyuncu: " + aliveCount + "    Olen oyuncu: " + dead +
-                           "\nToplam oyuncu: " + total;
-            _statsText.text = stats;
+            if (_placementText != null)
+            {
+                _placementText.text = HashTag + placement + " / " + total;
+            }
+            if (_subText != null)
+            {
+                _subText.text = alive ? "KAZANDIN" : "MAC BITTI";
+            }
+            SetValues(kills.ToString(), FormatTime(seconds), aliveCount.ToString(), total.ToString());
+        }
+
+        private void SetValues(string kills, string time, string alive, string total)
+        {
+            if (_killValue != null) _killValue.text = kills;
+            if (_timeValue != null) _timeValue.text = time;
+            if (_aliveValue != null) _aliveValue.text = alive;
+            if (_totalValue != null) _totalValue.text = total;
         }
 
         private static string FormatTime(float seconds)
