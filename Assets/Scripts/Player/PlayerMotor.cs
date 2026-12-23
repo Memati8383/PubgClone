@@ -19,6 +19,7 @@ namespace PubgClone
         private float _lastGroundedTime = -10f;
 
         public bool IsGrounded => _cc != null && _cc.isGrounded;
+        public bool IsMoving => _cc != null && _cc.velocity.sqrMagnitude > 0.6f;
         public bool IsSprinting { get; private set; }
         public bool IsCrouching { get; private set; }
         public bool IsProne { get; private set; }

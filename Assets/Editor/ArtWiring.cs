@@ -1,0 +1,252 @@
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.Animations;
+using UnityEngine;
+
+namespace PubgClone.EditorTools
+{
+    /// <summary>
+    /// Takes the raw Sketchfab imports under Assets/Art and turns them into game-ready prefabs:
+    /// URP materials, unit scale, muzzle on +Z, Animator controller for the soldier. Run after
+    /// importing new art, then wire the results into Resources/VisualConfig.asset.
+    /// </summary>
+    public static class ArtWiring
+    {
+        private const string PrefabDir = "Assets/Prefabs/Art";
+        private const string VisualConfigPath = "Assets/Resources/VisualConfig.asset";
+
+        [MenuItem("PubgClone/Wire Art")]
+        public static void Run()
+        {
+            Directory.CreateDirectory(PrefabDir);
+            AssetDatabase.Refresh();
+
+            ConvertMaterials();
+
+            var ar = BuildWeapon("Assets/Art/Weapons/ak47/source/ak47-animated.fbx", 0.95f, "AR47");
+            var bolt = BuildKar98k("Bolt98");
+            var pistol = BuildWeapon("Assets/Art/Weapons/p92/source/arms@beretta.fbx", 0.40f, "P92");
+            var crate = BuildProp("Assets/Art/Props/supply_crate/source/Open Lid.fbx", 0.9f, "LootCrate");
+            var soldier = BuildSoldier();
+
+            WireVisualConfig(ar, bolt, pistol, crate, soldier);
+            AssetDatabase.SaveAssets();
+            AssetDatabase.Refresh();
+            Debug.Log("[ArtWiring] done");
+        }
+
+        // ---- materials ---------------------------------------------------------------
+
+        private static void ConvertMaterials()
+        {
+            var urp = Shader.Find("Universal Render Pipeline/Lit");
+            if (urp == null) { Debug.LogError("[ArtWiring] URP/Lit yok"); return; }
+
+            foreach (var guid in AssetDatabase.FindAssets("t:Material", new[] { "Assets/Art" }))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null) continue;
+                if (mat.shader == urp) { FixChannels(mat); continue; }
+
+                mat.shader = urp;
+                FixChannels(mat);
+                EditorUtility.SetDirty(mat);
+            }
+        }
+
+        private static void FixChannels(Material m)
+        {
+            if (m.HasProperty("_BaseColor") && m.HasProperty("_Color"))
+            {
+                var c = m.GetColor("_Color");
+                if (c.a > 0f) m.SetColor("_BaseColor", c);
+            }
+            if (m.HasProperty("_MainTex") && m.HasProperty("_BaseMap") && m.GetTexture("_BaseMap") == null)
+            {
+                var t = m.GetTexture("_MainTex");
+                if (t != null) m.SetTexture("_BaseMap", t);
+            }
+        }
+
+        // ---- geometry ----------------------------------------------------------------
+
+        private static GameObject BuildWeapon(string assetPath, float targetLength, string name)
+        {
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (src == null) { Debug.LogWarning("[ArtWiring] yok: " + assetPath); return null; }
+
+            var instance = Object.Instantiate(src);
+            instance.name = name;
+            StripAnimator(instance);
+            StripPhysics(instance);
+            Normalize(instance, targetLength, alongLongest: true, addMuzzle: true);
+            return SavePrefab(instance, name);
+        }
+
+        /// <summary>The Kar98k arrived as 13 separate OBJ parts — assemble them under one root.</summary>
+        private static GameObject BuildKar98k(string name)
+        {
+            string dir = "Assets/Art/Weapons/kar98k";
+            if (!Directory.Exists(dir)) { Debug.LogWarning("[ArtWiring] kar98k klasoru yok"); return null; }
+
+            var root = new GameObject(name);
+            var files = Directory.GetFiles(dir, "model_*.obj");
+            System.Array.Sort(files);
+            int added = 0;
+            foreach (var f in files)
+            {
+                string p = f.Replace('\\', '/');
+                var part = AssetDatabase.LoadAssetAtPath<GameObject>(p);
+                if (part == null) continue;
+                var inst = Object.Instantiate(part, root.transform);
+                inst.name = Path.GetFileNameWithoutExtension(p);
+                added++;
+            }
+            if (added == 0) { Object.DestroyImmediate(root); return null; }
+            StripPhysics(root);
+
+            Normalize(root, 1.05f, alongLongest: true, addMuzzle: true);
+            return SavePrefab(root, name);
+        }
+
+        private static GameObject BuildProp(string assetPath, float targetHeight, string name)
+        {
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (src == null) { Debug.LogWarning("[ArtWiring] yok: " + assetPath); return null; }
+
+            var instance = Object.Instantiate(src);
+            instance.name = name;
+            StripPhysics(instance);
+            Normalize(instance, targetHeight, alongLongest: false, addMuzzle: false);
+            return SavePrefab(instance, name);
+        }
+
+        private static GameObject BuildSoldier()
+        {
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Characters/tactical_soldier/source/soldier.glb");
+            if (src == null) { Debug.LogWarning("[ArtWiring] soldier.glb yok"); return null; }
+
+            var instance = Object.Instantiate(src);
+            instance.name = "Soldier";
+            StripPhysics(instance);
+            Normalize(instance, 1.80f, alongLongest: false, addMuzzle: false);
+
+            // Animator controller with every imported clip as a state.
+            var clips = new List<AnimationClip>();
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath("Assets/Art/Characters/tactical_soldier/source/soldier.glb"))
+            {
+                if (o is AnimationClip c && !c.name.StartsWith("__")) clips.Add(c);
+            }
+
+            string ctrlPath = PrefabDir + "/Soldier.controller";
+            AssetDatabase.DeleteAsset(ctrlPath);
+            var controller = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
+            var sm = controller.layers[0].stateMachine;
+            foreach (var c in clips)
+            {
+                var st = sm.AddState(c.name);
+                st.motion = c;
+            }
+
+            var animator = instance.GetComponentInChildren<Animator>();
+            if (animator == null) animator = instance.AddComponent<Animator>();
+            animator.runtimeAnimatorController = controller;
+            animator.applyRootMotion = false;
+
+            var driver = instance.GetComponent<SoldierAnimator>();
+            if (driver == null) driver = instance.AddComponent<SoldierAnimator>();
+
+            return SavePrefab(instance, "Soldier");
+        }
+
+        /// <summary>Imported GLB/FBX bring their own colliders; ours would fight the CharacterController.</summary>
+        private static void StripPhysics(GameObject go)
+        {
+            foreach (var c in go.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
+            foreach (var r in go.GetComponentsInChildren<Rigidbody>(true)) Object.DestroyImmediate(r);
+        }
+
+        private static void StripAnimator(GameObject go)
+        {
+            foreach (var a in go.GetComponentsInChildren<Animator>(true)) Object.DestroyImmediate(a);
+            foreach (var a in go.GetComponentsInChildren<Animation>(true)) Object.DestroyImmediate(a);
+        }
+
+        /// <summary>Scale to a target size, put the long axis on +Z (weapons) and drop the base to y=0.</summary>
+        private static void Normalize(GameObject go, float target, bool alongLongest, bool addMuzzle)
+        {
+            var renderers = go.GetComponentsInChildren<Renderer>(true);
+            if (renderers.Length == 0) return;
+
+            Bounds b = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++) b.Encapsulate(renderers[i].bounds);
+
+            Vector3 size = b.size;
+            float longest = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+            if (longest < 0.0001f) return;
+
+            if (alongLongest)
+            {
+                // Longest axis becomes the barrel (+Z).
+                if (size.x >= size.y && size.x >= size.z) go.transform.rotation = go.transform.rotation * Quaternion.Euler(0f, -90f, 0f);
+                else if (size.y >= size.x && size.y >= size.z) go.transform.rotation = go.transform.rotation * Quaternion.Euler(-90f, 0f, 0f);
+                RecalculateBounds(go, out b, out size);
+                longest = Mathf.Max(size.x, Mathf.Max(size.y, size.z));
+            }
+
+            float scale = target / longest;
+            go.transform.localScale = Vector3.one * scale;
+
+            RecalculateBounds(go, out b, out size);
+            Vector3 delta = new Vector3(-b.center.x, -b.min.y, -b.center.z);
+            go.transform.position += delta;
+
+            if (addMuzzle)
+            {
+                RecalculateBounds(go, out b, out size);
+                var muzzle = new GameObject("Muzzle");
+                muzzle.transform.SetParent(go.transform, false);
+                muzzle.transform.position = new Vector3(b.center.x, b.center.y, b.max.z);
+                muzzle.transform.localPosition = go.transform.InverseTransformPoint(muzzle.transform.position);
+            }
+        }
+
+        private static void RecalculateBounds(GameObject go, out Bounds b, out Vector3 size)
+        {
+            var rs = go.GetComponentsInChildren<Renderer>(true);
+            b = rs[0].bounds;
+            for (int i = 1; i < rs.Length; i++) b.Encapsulate(rs[i].bounds);
+            size = b.size;
+        }
+
+        private static GameObject SavePrefab(GameObject instance, string name)
+        {
+            string path = PrefabDir + "/" + name + ".prefab";
+            var prefab = PrefabUtility.SaveAsPrefabAsset(instance, path);
+            Object.DestroyImmediate(instance);
+            return prefab;
+        }
+
+        // ---- config ------------------------------------------------------------------
+
+        private static void WireVisualConfig(GameObject ar, GameObject bolt, GameObject pistol, GameObject crate, GameObject soldier)
+        {
+            var cfg = AssetDatabase.LoadAssetAtPath<VisualConfig>(VisualConfigPath);
+            if (cfg == null)
+            {
+                cfg = ScriptableObject.CreateInstance<VisualConfig>();
+                AssetDatabase.CreateAsset(cfg, VisualConfigPath);
+            }
+
+            if (ar != null) cfg.weaponAr47Model = ar;
+            if (bolt != null) cfg.weaponBolt98Model = bolt;
+            if (pistol != null) cfg.weaponPistolModel = pistol;
+            if (crate != null) cfg.lootBoxModel = crate;
+            if (soldier != null) { cfg.playerModel = soldier; cfg.botModel = soldier; }
+
+            EditorUtility.SetDirty(cfg);
+        }
+    }
+}

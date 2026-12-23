@@ -1,0 +1,22 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4ac9442ddf9b51f46a103aa171527407, type: 3}
+  m_Name: VisualConfig
+  m_EditorClassIdentifier: Assembly-CSharp::PubgClone.VisualConfig
+  weaponAr47Model: {fileID: 1377742201971391334, guid: dfd2195212124ec49a6ef01043c9bd08, type: 3}
+  weaponSmg9Model: {fileID: 0}
+  weaponBolt98Model: {fileID: 1275138170112914088, guid: ef25da83610844a459e71b2d82deb3da, type: 3}
+  weaponPistolModel: {fileID: 7869752122825609646, guid: 388af9fd195467648addc743d2c35862, type: 3}
+  playerModel: {fileID: 4696088317378356565, guid: b90edb603087a1f419379b5d798d1339, type: 3}
+  botModel: {fileID: 4696088317378356565, guid: b90edb603087a1f419379b5d798d1339, type: 3}
+  lootBoxModel: {fileID: 1495392396633035322, guid: 42c1fafb3522df54ca6a0b49a1398db1, type: 3}
+  containerModel: {fileID: 0}

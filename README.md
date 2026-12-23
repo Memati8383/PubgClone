@@ -188,3 +188,21 @@ dosyaya bakar, dosya yoksa eski senteze duser. Yeni cagrilar: `PlayGunshot(pos, 
   ve ada magenta cikar. Terrain icin ayrica prosedurel `TerrainLayer` gerekir, yoksa beyaz olur.
 - Karakterde animasyon yok (`CharacterVisual` primitives); animasyonlu model icin Animator
   katmani ayri is.
+
+## Model import (Art/ -> Prefabs/Art -> VisualConfig)
+
+`Assets/Art/` altina atilan ham Sketchfab dosyalari (GLB/FBX/OBJ) `PubgClone/Wire Art`
+menusu ile oyuna alinir (`Assets/Editor/ArtWiring.cs`):
+
+- materyalleri URP/Lit'e cevirir (kanal kopyalama dahil),
+- hedef boyuta olcekleme yapar, uzun ekseni +Z namlu yapar, tabani y=0'a indirir,
+- `Muzzle` child'i ekler, collider/rigidbody'leri siler,
+- `Assets/Prefabs/Art/*.prefab` olarak kaydeder,
+- `Assets/Resources/VisualConfig.asset` yuvalarini doldurur.
+
+Su an bagli: AR47 (ak47-animated.fbx), Bolt98 (Kar98k 13 OBJ parcasi birlestirildi),
+P92 (arms@beretta.fbx), LootCrate (Open Lid.fbx), Soldier (soldier.glb, 23 klip +
+`Soldier.controller`, `SoldierAnimator` motor durumuna gore klip secer).
+
+Kar98k ayri OBJ parcalari olarak geldi (`model_0..12.obj`); ArtWiring hepsini tek
+kok altinda birlestirir.
