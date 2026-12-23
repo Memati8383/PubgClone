@@ -106,6 +106,22 @@ namespace PubgClone
             if (mine)
             {
                 if (InputHub.JumpPressed && overIsland) _net.RequestDeployServerRpc(ModeFreefall);
+
+                // Ucak hatti bitti ama oyuncu hala atlamadi: adanin uzerine birak, yoksa sonsuza kadar ucakta kalir.
+                if (!flight.Active.Value)
+                {
+                    if (!overIsland)
+                    {
+                        Vector3 safe = new Vector3(0f, FlightController.PlaneAltitude, 0f);
+                        if (IslandGenerator.Instance != null)
+                        {
+                            float c = IslandGenerator.Instance.SampleHeight(0f, 0f);
+                            safe = new Vector3(0f, Mathf.Max(c + 120f, 60f), 0f);
+                        }
+                        SetPosition(safe, keepYaw: true);
+                    }
+                    _net.RequestDeployServerRpc(ModeFreefall);
+                }
             }
             else
             {
