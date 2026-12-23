@@ -41,14 +41,26 @@ namespace PubgClone
                 return;
             }
 
-            string want = _motor.IsMoving && _motor.IsSprinting ? "run" : _motor.IsMoving ? "walk" : _current;
-            if (_motor.IsMoving && !_motor.IsSprinting) want = "walk";
-            if (!_motor.IsMoving) { _anim.speed = 0f; return; }
+            if (!_motor.IsMoving)
+            {
+                // Idle klipi yok: yurume klibini notr karede dondur (A-pose gorunmesin).
+                if (_current != "idle")
+                {
+                    _current = "idle";
+                    _anim.Play("walk", 0, 0f);
+                    _anim.Update(0.18f);
+                    _anim.speed = 0f;
+                }
+                return;
+            }
+
+            string want = _motor.IsMoving && _motor.IsSprinting ? "run" : "walk";
 
             _anim.speed = 1f;
-            if (want != _current && _anim.HasState(0, Animator.StringToHash(want)))
+            if (want != _current || _current == "idle")
             {
                 _current = want;
+                _anim.speed = 1f;
                 _anim.Play(want, 0, 0f);
             }
         }
