@@ -119,7 +119,7 @@ namespace PubgClone
                     if (GameAudio.Instance != null)
                     {
                         bool loud = !IsCrouching && !IsProne;
-                        GameAudio.Instance.PlayFootstep(transform.position, loud ? 0.5f : 0.16f);
+                        GameAudio.Instance.PlayFootstep(transform.position, loud ? 0.5f : 0.16f, SurfaceUnder());
                     }
                 }
             }
@@ -127,6 +127,17 @@ namespace PubgClone
             {
                 _stepTimer = Mathf.Min(_stepTimer, 0.2f);
             }
+        }
+
+        /// <summary>0 dirt, 1 grass, 2 concrete, 3 wood — read off whatever the controller is standing on.</summary>
+        private int SurfaceUnder()
+        {
+            if (Physics.Raycast(transform.position + Vector3.up * 0.4f, Vector3.down, out RaycastHit hit, 1.2f, GameInfo.MaskWorld, QueryTriggerInteraction.Ignore))
+            {
+                if (hit.collider is TerrainCollider) return (Mathf.PerlinNoise(transform.position.x * 0.05f, transform.position.z * 0.05f) > 0.55f) ? 1 : 0;
+                return 2;
+            }
+            return 0;
         }
 
         public void Teleport(Vector3 position, float yaw)

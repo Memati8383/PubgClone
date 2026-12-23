@@ -160,13 +160,23 @@ namespace PubgClone
         private void HitFeedbackClientRpc(Vector3 point, HitZone zone)
         {
             GameAudio.Ensure();
-            if (GameAudio.Instance != null) GameAudio.Instance.PlayHit(point);
+            if (GameAudio.Instance == null) return;
+            GameAudio.Instance.PlayHit(point);
+            if (zone == HitZone.Head) GameAudio.Instance.PlayHeadshot(point);
+            if (IsOwner && !IsBot.Value) GameAudio.Instance.PlayHitmarker();
         }
 
         private void DieServer(int instigatorId)
         {
             Down.Value = false;
             Health.Value = 0f;
+            GameAudio.Ensure();
+            if (GameAudio.Instance != null)
+            {
+                GameAudio.Instance.PlayBodyFall(transform.position);
+                var killer = MatchDirector.Instance != null ? MatchDirector.Instance.Find(instigatorId) : null;
+                if (killer != null && killer.IsOwner && !killer.IsBot.Value) GameAudio.Instance.PlayKillConfirm();
+            }
             MatchDirector.Instance?.ReportDeath(this, instigatorId);
             if (Inventory != null) Inventory.DropAllServer();
         }

@@ -181,6 +181,8 @@ namespace PubgClone
                 {
                     _inv.RequestPickup(_nearest.LootId, _nearest.ItemId, _nearest.Amount);
                 }
+                GameAudio.Ensure();
+                if (GameAudio.Instance != null) GameAudio.Instance.PlayPickup(_nearest.transform.position);
                 Destroy(_nearest.gameObject);
                 _nearest = null;
                 HudSignals.SetPrompt(null);

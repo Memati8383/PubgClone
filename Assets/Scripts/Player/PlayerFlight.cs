@@ -49,6 +49,16 @@ namespace PubgClone
 
             if (mode == ModeGround)
             {
+                if (_vy < -1f && mine)
+                {
+                    GameAudio.Ensure();
+                    if (GameAudio.Instance != null) GameAudio.Instance.PlayLand(transform.position);
+                }
+                if (mine)
+                {
+                    GameAudio.Ensure();
+                    if (GameAudio.Instance != null) GameAudio.Instance.SetPlaneVolume(0f);
+                }
                 _vy = 0f;
                 _horizontal = Vector3.zero;
                 return;
@@ -68,6 +78,12 @@ namespace PubgClone
 
             Vector3 pos = flight.CurrentPosition + FlightController.SeatOffset((int)_net.OwnerClientId);
             SetPosition(pos, keepYaw: true);
+
+            if (mine)
+            {
+                GameAudio.Ensure();
+                if (GameAudio.Instance != null) GameAudio.Instance.SetPlaneVolume(0.55f);
+            }
 
             // Jumping is only allowed over the island: deploying past the map edge drops a
             // player into empty water with nothing to land on.
@@ -131,8 +147,19 @@ namespace PubgClone
                 : 0f;
             float aboveGround = transform.position.y - ground;
 
+            if (mine)
+            {
+                GameAudio.Ensure();
+                if (GameAudio.Instance != null) GameAudio.Instance.SetPlaneVolume(mode == ModeChute ? 0f : 0.25f);
+            }
+
             if (!chute && aboveGround < AutoChuteHeight)
             {
+                if (mine)
+                {
+                    GameAudio.Ensure();
+                    if (GameAudio.Instance != null) GameAudio.Instance.PlayParachute(transform.position);
+                }
                 _net.RequestDeployServerRpc(ModeChute);
                 return;
             }

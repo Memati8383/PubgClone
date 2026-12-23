@@ -239,7 +239,7 @@ namespace PubgClone
             _inv.ConsumeAmmoServerRpc();
 
             GameAudio.Ensure();
-            if (GameAudio.Instance != null) GameAudio.Instance.PlayGunshot(eye, 0.7f, weaponId == ItemIds.Bolt98);
+            if (GameAudio.Instance != null) GameAudio.Instance.PlayGunshot(eye, 0.7f, weaponId);
         }
     }
 }

@@ -107,7 +107,7 @@ namespace PubgClone
             if (_inv.AmmoFor(def.AmmoId) <= 0 && _inv.ActiveMag > 0) return;
             _reloadTimer = def.ReloadSeconds;
             GameAudio.Ensure();
-            if (GameAudio.Instance != null) GameAudio.Instance.PlayReload(transform.position);
+            if (GameAudio.Instance != null) GameAudio.Instance.PlayReload(transform.position, def.Id);
         }
 
         private void CompleteReload(ItemDef def)
@@ -170,7 +170,7 @@ namespace PubgClone
             }
 
             GameAudio.Ensure();
-            if (GameAudio.Instance != null) GameAudio.Instance.PlayGunshot(origin, 0.85f, def.Id == ItemIds.Bolt98);
+            if (GameAudio.Instance != null) GameAudio.Instance.PlayGunshot(origin, 0.85f, def.Id);
         }
 
         private float RandomCone() => Random.Range(-_spread, _spread);

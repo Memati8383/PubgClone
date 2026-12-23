@@ -27,7 +27,11 @@ GROUPS = {
     "environment": ["low poly tree", "pine tree game asset", "rock game asset", "bush low poly", "military tent", "watchtower"],
     "animation": ["rifle reload animation", "rifle shooting animation", "soldier walk animation",
                   "soldier run animation", "soldier death animation", "parachute animation",
-                  "soldier animation pack", "fps animation pack"],
+                  "soldier animation pack", "fps animation pack",
+                  "soldier animated", "military animated", "character animation pack",
+                  "walk cycle", "run cycle", "crouch animation", "prone animation", "jump animation",
+                  "vault animation", "third person shooter animation", "reload rifle", "fps arms",
+                  "bolt action animation", "shooting animation", "battle royale animation"],
 }
 ANIMATED_ONLY = {"animation"}
 
