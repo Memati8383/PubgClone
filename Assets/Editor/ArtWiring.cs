@@ -90,7 +90,11 @@ namespace PubgClone.EditorTools
             }
             StripAnimator(instance);
             StripPhysics(instance);
+            BakeSkinned(instance);
             Normalize(instance, targetLength, alongLongest: true, addMuzzle: true);
+            string texDir = Path.GetDirectoryName(assetPath).Replace(System.IO.Path.DirectorySeparatorChar, '/');
+            if (texDir.EndsWith("/source")) texDir = texDir.Substring(0, texDir.Length - 7);
+            AssignTextures(instance, texDir + "/textures", null);
             return SavePrefab(instance, name);
         }
 
@@ -106,7 +110,7 @@ namespace PubgClone.EditorTools
             int added = 0;
             foreach (var f in files)
             {
-                string p = f.Replace('\\', '/');
+                string p = f.Replace(System.IO.Path.DirectorySeparatorChar, '/');
                 var part = AssetDatabase.LoadAssetAtPath<GameObject>(p);
                 if (part == null) continue;
                 var inst = Object.Instantiate(part, root.transform);
@@ -128,7 +132,11 @@ namespace PubgClone.EditorTools
             var instance = Object.Instantiate(src);
             instance.name = name;
             StripPhysics(instance);
+            BakeSkinned(instance);
             Normalize(instance, targetHeight, alongLongest: false, addMuzzle: false);
+            string texDir = Path.GetDirectoryName(assetPath).Replace(System.IO.Path.DirectorySeparatorChar, '/');
+            if (texDir.EndsWith("/source")) texDir = texDir.Substring(0, texDir.Length - 7);
+            AssignTextures(instance, texDir + "/textures", null);
             return SavePrefab(instance, name);
         }
 
@@ -168,6 +176,73 @@ namespace PubgClone.EditorTools
             if (driver == null) driver = instance.AddComponent<SoldierAnimator>();
 
             return SavePrefab(instance, "Soldier");
+        }
+
+        /// <summary>
+        /// A skinned weapon has no animator in the world: bones sit at their prefab pose and the
+        /// skinned bounds do not match the geometry, which puts the magazine beside the gun.
+        /// Freeze the bind pose into a plain MeshRenderer once and the weapon is geometry again.
+        /// </summary>
+        private static void BakeSkinned(GameObject root)
+        {
+            var skinned = root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
+            foreach (var smr in skinned)
+            {
+                if (smr == null) continue;
+                // BakeMesh only works in play mode; the bind-pose mesh in sharedMesh is exactly
+                // what a static weapon needs.
+                Mesh baked = smr.sharedMesh;
+                if (baked == null) continue;
+
+                var go = new GameObject(smr.name + "_Baked");
+                go.transform.SetParent(smr.transform.parent, false);
+                go.transform.position = smr.transform.position;
+                go.transform.rotation = smr.transform.rotation;
+                go.transform.localScale = smr.transform.lossyScale;
+                go.layer = smr.gameObject.layer;
+
+                go.AddComponent<MeshFilter>().sharedMesh = baked;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterials = smr.sharedMaterials;
+
+                Object.DestroyImmediate(smr.gameObject);
+            }
+        }
+
+        /// <summary>Bind the loose PBR textures that ship next to the model.</summary>
+        private static void AssignTextures(GameObject root, string texDir, string partName)
+        {
+            if (!Directory.Exists(texDir)) { Debug.LogWarning("[ArtWiring] texdir yok: " + texDir); return; }
+            string[] files = Directory.GetFiles(texDir);
+            Texture2D albedo = null, normal = null, metal = null, rough = null;
+
+            foreach (var f in files)
+            {
+                string n = Path.GetFileName(f).ToLowerInvariant();
+                bool match = string.IsNullOrEmpty(partName) || n.Contains(partName.ToLowerInvariant());
+                if (!match) continue;
+                string rel = f.Replace(System.IO.Path.DirectorySeparatorChar, '/');
+                int ai = rel.IndexOf("Assets/");
+                if (ai > 0) rel = rel.Substring(ai);
+                var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(rel);
+                if (tex == null) continue;
+                if (n.Contains("normal") || n.EndsWith("_n.png")) normal = tex;
+                else if (n.Contains("metal")) metal = tex;
+                else if (n.Contains("rough")) rough = tex;
+                else if (n.Contains("color") || n.Contains("albedo") || n.Contains("basecolor") || n.Contains("base_color")) albedo = tex;
+            }
+
+            var mat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            // A runtime Material does not survive prefab serialisation — it has to be an asset.
+            string matPath = PrefabDir + "/Mat_" + root.name + ".mat";
+            AssetDatabase.DeleteAsset(matPath);
+            AssetDatabase.CreateAsset(mat, matPath);
+            if (albedo != null) mat.SetTexture("_BaseMap", albedo);
+            if (normal != null) { mat.SetTexture("_BumpMap", normal); mat.EnableKeyword("_NORMALMAP"); }
+            if (metal != null) mat.SetTexture("_MetallicGlossMap", metal);
+            if (rough != null && rough != null) mat.SetFloat("_Smoothness", 0.4f);
+
+            foreach (var r in root.GetComponentsInChildren<Renderer>(true)) r.sharedMaterial = mat;
         }
 
         /// <summary>Imported GLB/FBX bring their own colliders; ours would fight the CharacterController.</summary>
