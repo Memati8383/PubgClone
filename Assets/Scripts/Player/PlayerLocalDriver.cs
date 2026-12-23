@@ -39,7 +39,8 @@ namespace PubgClone
 
             if (!_net.IsAlive)
             {
-                if (_cam != null) _cam.Apply(_motor);
+                // Ground deaths hand Camera.main to DeathCamera; elsewhere keep the body view.
+                if (_cam != null && _net.Deploy.Value != PlayerFlight.ModeGround) _cam.Apply(_motor);
                 return;
             }
 

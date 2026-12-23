@@ -466,6 +466,7 @@ namespace PubgClone
             {
                 ProjectileSystem.Instance.Fire(eye + aim * 0.5f, aim, def, _net, _net.NetId);
             }
+            _net.NotifyGunshot(eye + aim * 0.5f, aim, weaponId);
             _inv.ConsumeAmmoServerRpc();
 
             GameAudio.Ensure();

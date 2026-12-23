@@ -31,6 +31,12 @@ namespace PubgClone
 
         private readonly Dictionary<int, PlayerNet> _byId = new Dictionary<int, PlayerNet>();
 
+        private static readonly string[] BotNames =
+        {
+            "Kerem", "Deniz", "Baris", "Efe", "Mert", "Can", "Aylin", "Selin", "Kaan", "Ada",
+            "Emre", "Bora", "Ege", "Ozan", "Yigit", "Sude", "Arda", "Melis", "Tolga", "Naz"
+        };
+
         // ---- Airdrop ----------------------------------------------------------------
         private const float AirdropFirstDelay = 90f;
         private const float AirdropInterval = 120f;
@@ -64,6 +70,12 @@ namespace PubgClone
             _byId.Clear();
         }
 
+        public override void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+            base.OnDestroy();
+        }
+
         public override void OnNetworkSpawn()
         {
             if (!IsServer)
@@ -74,6 +86,18 @@ namespace PubgClone
                 if (MatchLive.Value) OnMatchLiveChangedClient(false, true);
                 return;
             }
+            // A re-hosted session reuses this scene object: wipe every flag and list left over
+            // from the previous match before the fresh match starts.
+            MatchOver.Value = false;
+            MatchLive.Value = false;
+            MatchSeconds.Value = 0f;
+            AliveCount.Value = 0;
+            Players.Clear();
+            _byId.Clear();
+            LocalPlayer = null;
+            _airdropFalling = false;
+            _airdropTaken = false;
+            DestroyAirdropVisual();
             // Host path: the scene object spawns as soon as StartHost() lands, so the match
             // starts from here. A frame of slack lets the transport and scene objects settle.
             Invoke(nameof(StartMatchFromBootstrap), 0.25f);
@@ -134,6 +158,13 @@ namespace PubgClone
         public override void OnNetworkDespawn()
         {
             MatchLive.OnValueChanged -= OnMatchLiveChangedClient;
+            CancelInvoke(nameof(StartMatchFromBootstrap));
+            Players.Clear();
+            _byId.Clear();
+            LocalPlayer = null;
+            _airdropFalling = false;
+            _airdropTaken = false;
+            DestroyAirdropVisual();
         }
 
         public void RegisterLocalPlayer(PlayerNet p)
@@ -236,7 +267,7 @@ namespace PubgClone
                 // spawned unmarked would register itself as the local player on OnNetworkSpawn.
                 pnet.IsBot.Value = true;
                 pnet.TeamId.Value = teamSize > 1 ? 100 + (i / teamSize) * teamSize + 1 : 0;
-                pnet.Nameplate.Value = "Bot-" + (i + 1);
+                pnet.Nameplate.Value = BotNames[i % BotNames.Length];
                 no.Spawn(true);
                 var brain = go.GetComponent<BotBrain>();
                 if (brain != null) brain.InitServer(pnet);
@@ -265,7 +296,7 @@ namespace PubgClone
             return p;
         }
 
-        public void ReportDeath(PlayerNet victim, int instigatorId)
+        public void ReportDeath(PlayerNet victim, int instigatorId, ushort weaponId = 0)
         {
             if (!IsServer) return;
             var killer = Find(instigatorId);
@@ -275,7 +306,7 @@ namespace PubgClone
             if (string.IsNullOrEmpty(victimName)) victimName = victim.IsBot.Value ? "Bot" : "Oyuncu";
             string killerName = killer != null ? killer.Nameplate.Value.ToString() : "Zone";
             if (string.IsNullOrEmpty(killerName)) killerName = "Zone";
-            NotifyDeathClientRpc(killerName + " -> " + victimName);
+            NotifyDeathClientRpc(killerName, victimName, weaponId);
 
             AliveCount.Value = CountAlive();
             if (AliveCount.Value <= 1)
@@ -287,8 +318,14 @@ namespace PubgClone
         }
 
         [ClientRpc]
-        private void NotifyDeathClientRpc(string line)
+        private void NotifyDeathClientRpc(string killerName, string victimName, ushort weaponId)
         {
+            string line = killerName + " -> " + victimName;
+            if (weaponId != 0)
+            {
+                ItemDef def = Items.Get(weaponId);
+                if (def != null && !string.IsNullOrEmpty(def.Name)) line += " [" + def.Name + "]";
+            }
             HudSignals.Feed(0, line);
         }
 

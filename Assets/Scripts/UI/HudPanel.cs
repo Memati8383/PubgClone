@@ -1,3 +1,4 @@
+using System.Globalization;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -12,6 +13,10 @@ namespace PubgClone
         private const float ToastLife = 2.5f;
         private const int ScoreRows = 20;
         private const float ScoreRowHeight = 17f;
+        private const int PerfSamples = 30;
+        private const float PerfInterval = 0.5f;
+        private const float PerfObjInterval = 2f;
+        private const string PerfPrefKey = "pubg.fps";
 
         private static readonly Color SlotActive = UIBuild.AccentDim;
         private static readonly Color SlotInactive = new Color(1f, 1f, 1f, 0.04f);
@@ -44,6 +49,17 @@ namespace PubgClone
         private bool _vignetteOn;
         private MinimapPanel _minimap;
 
+        private GameObject _perfRoot;
+        private Text _perfFpsText;
+        private Text _perfMsText;
+        private Text _perfObjText;
+        private bool _perfOn = true;
+        private readonly float[] _frameDts = new float[PerfSamples];
+        private int _frameIdx;
+        private int _frameCount;
+        private float _perfNextPush;
+        private float _perfNextObj;
+
         private GameObject _scoreRoot;
         private readonly GameObject[] _scoreRows = new GameObject[ScoreRows];
         private readonly Image[] _scoreRowBg = new Image[ScoreRows];
@@ -67,8 +83,68 @@ namespace PubgClone
             BuildGear();
             BuildKillFeed();
             BuildPromptAndToast();
+            BuildPerfPanel();
             BuildScoreboard();
             _minimap = MinimapPanel.Create(Root);
+        }
+
+        private void BuildPerfPanel()
+        {
+            Image panel = UIBuild.Img("PerfPanel", Root, UIBuild.PanelBg);
+            UIBuild.Place(panel.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f),
+                new Vector2(-24f, -20f), new Vector2(168f, 84f));
+            _perfRoot = panel.gameObject;
+            Transform t = panel.transform;
+            Vector2 tl = new Vector2(0f, 1f);
+
+            _perfFpsText = UIBuild.Label("PerfFps", t, "FPS: --", 18, UIBuild.White, TextAnchor.MiddleLeft);
+            UIBuild.Place(_perfFpsText.rectTransform, tl, tl, new Vector2(12f, -6f), new Vector2(144f, 22f));
+            _perfMsText = UIBuild.Label("PerfMs", t, "MS: --", 18, UIBuild.Dim, TextAnchor.MiddleLeft);
+            UIBuild.Place(_perfMsText.rectTransform, tl, tl, new Vector2(12f, -30f), new Vector2(144f, 22f));
+            _perfObjText = UIBuild.Label("PerfObj", t, "OBJ: --", 18, UIBuild.Dim, TextAnchor.MiddleLeft);
+            UIBuild.Place(_perfObjText.rectTransform, tl, tl, new Vector2(12f, -54f), new Vector2(144f, 22f));
+        }
+
+        private void SetPerfEnabled(bool on, bool persist)
+        {
+            _perfOn = on;
+            if (_perfRoot != null && _perfRoot.activeSelf != on) _perfRoot.SetActive(on);
+            if (persist) PlayerPrefs.SetInt(PerfPrefKey, on ? 1 : 0);
+        }
+
+        private void TickPerf(float dt)
+        {
+            Keyboard kb = Keyboard.current;
+            if (kb != null && kb.f3Key.wasPressedThisFrame) SetPerfEnabled(!_perfOn, true);
+
+            if (!_perfOn) return;
+
+            _frameDts[_frameIdx] = Mathf.Clamp(dt, 0.0005f, 1f);
+            _frameIdx = (_frameIdx + 1) % PerfSamples;
+            if (_frameCount < PerfSamples) _frameCount++;
+
+            float now = Time.unscaledTime;
+            if (now < _perfNextPush) return;
+            _perfNextPush = now + PerfInterval;
+
+            if (_frameCount > 0)
+            {
+                float sum = 0f;
+                for (int i = 0; i < _frameCount; i++) sum += _frameDts[i];
+                float avg = sum / _frameCount;
+                float ms = avg * 1000f;
+                int fps = Mathf.RoundToInt(1f / avg);
+                _perfFpsText.text = "FPS: " + fps;
+                _perfMsText.text = "MS: " + ms.ToString("0.0", CultureInfo.InvariantCulture);
+                _perfMsText.color = ms > 33f ? UIBuild.Danger : (ms > 20f ? UIBuild.Accent : UIBuild.Dim);
+            }
+
+            if (now >= _perfNextObj)
+            {
+                _perfNextObj = now + PerfObjInterval;
+                int count = Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude).Length;
+                _perfObjText.text = "OBJ: " + count;
+            }
         }
 
         private void BuildScoreboard()
@@ -213,7 +289,7 @@ namespace PubgClone
         private void BuildKillFeed()
         {
             RectTransform holder = UIBuild.Node("KillFeed", Root);
-            UIBuild.Place(holder, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24f, -20f), new Vector2(560f, 190f));
+            UIBuild.Place(holder, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24f, -112f), new Vector2(560f, 190f));
             Vector2 tr = new Vector2(1f, 1f);
             for (int i = 0; i < FeedLineCount; i++)
             {
@@ -262,6 +338,16 @@ namespace PubgClone
             if (_toastRoot != null) _toastRoot.SetActive(false);
             _scoreVisible = false;
             if (_scoreRoot != null) _scoreRoot.SetActive(false);
+            _frameIdx = 0;
+            _frameCount = 0;
+            _perfNextPush = 0f;
+            _perfNextObj = 0f;
+            _perfFpsText.text = "FPS: --";
+            _perfMsText.text = "MS: --";
+            _perfMsText.color = UIBuild.Dim;
+            _perfObjText.text = "OBJ: --";
+            SetPerfEnabled(PlayerPrefs.GetInt(PerfPrefKey, 1) == 1, false);
+            if (_minimap != null) _minimap.SetVisible(true);
             OnPrompt(HudSignals.Prompt);
             SetVignette(false);
         }
@@ -269,12 +355,14 @@ namespace PubgClone
         public override void OnHide()
         {
             Unsubscribe();
+            if (_minimap != null) _minimap.SetVisible(false);
             for (int i = 0; i < FeedLineCount; i++) _feedLines[i].text = "";
             _toastOn = false;
             if (_toastRoot != null) _toastRoot.SetActive(false);
             if (_promptRoot != null) _promptRoot.SetActive(false);
             _scoreVisible = false;
             if (_scoreRoot != null) _scoreRoot.SetActive(false);
+            ClearPlayerReadout();
             SetVignette(false);
         }
 
@@ -323,6 +411,7 @@ namespace PubgClone
 
         public override void Tick(float dt)
         {
+            TickPerf(dt);
             TickScoreboard();
             float now = Time.unscaledTime;
 

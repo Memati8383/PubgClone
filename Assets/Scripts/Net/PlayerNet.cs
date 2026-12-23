@@ -23,6 +23,8 @@ namespace PubgClone
         public NetworkVariable<float> VestDur = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<int> Kills = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<bool> IsBot = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        /// <summary>Last server-side instigator id; read by the local death camera to find the killer.</summary>
+        public NetworkVariable<int> LastAttacker = new NetworkVariable<int>(-1, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         /// <summary>0 plane, 1 freefall, 2 chute, 3 ground. Server writes, owner drives the body.</summary>
         public NetworkVariable<byte> Deploy = new NetworkVariable<byte>(PlayerFlight.ModePlane, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
@@ -40,6 +42,7 @@ namespace PubgClone
 
         private float _lastDamageTime;
         private bool _effectsBound;
+        private ushort _lastDamageWeaponId;
 
         private void Awake()
         {
@@ -55,6 +58,8 @@ namespace PubgClone
             {
                 boxes[i].Bind(this, boxes[i].Zone);
             }
+
+            if (GetComponent<DeathCamera>() == null) gameObject.AddComponent<DeathCamera>();
         }
 
         public override void OnNetworkSpawn()
@@ -115,6 +120,9 @@ namespace PubgClone
         {
             if (!IsServer) return;
             if (!IsAlive) return;
+
+            LastAttacker.Value = info.InstigatorId;
+            _lastDamageWeaponId = info.WeaponId;
 
             float raw = info.Amount;
             float toHealth = raw;
@@ -180,7 +188,7 @@ namespace PubgClone
                 var killer = MatchDirector.Instance != null ? MatchDirector.Instance.Find(instigatorId) : null;
                 if (killer != null && killer.IsOwner && !killer.IsBot.Value) GameAudio.Instance.PlayKillConfirm();
             }
-            MatchDirector.Instance?.ReportDeath(this, instigatorId);
+            MatchDirector.Instance?.ReportDeath(this, instigatorId, _lastDamageWeaponId);
             if (Inventory != null) Inventory.DropAllServer();
         }
 
@@ -207,6 +215,36 @@ namespace PubgClone
         {
             if (!IsServer || !IsAlive || Down.Value) return;
             Health.Value = Mathf.Min(MaxHealth, Health.Value + amount);
+        }
+
+        /// <summary>Broadcasts a gunshot origin to every client through the server. Clients forward to the server first.</summary>
+        public void NotifyGunshot(Vector3 origin, Vector3 dir, ushort weaponId)
+        {
+            if (NetworkManager.Singleton == null) return;
+            if (IsServer) GunshotRpc(origin, dir, weaponId);
+            else GunshotServerRpc(origin, dir, weaponId);
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void GunshotServerRpc(Vector3 origin, Vector3 dir, ushort weaponId)
+        {
+            if (!IsServer) return;
+            GunshotRpc(origin, dir, weaponId);
+        }
+
+        [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
+        public void GunshotRpc(Vector3 origin, Vector3 dir, ushort weaponId)
+        {
+            MatchDirector director = MatchDirector.Instance;
+            PlayerNet local = director != null ? director.LocalPlayer : null;
+            Vector3 listenerPos;
+            if (local != null) listenerPos = local.transform.position;
+            else if (Camera.main != null) listenerPos = Camera.main.transform.position;
+            else return;
+
+            if ((listenerPos - origin).sqrMagnitude <= 120f * 120f) return;
+            GameAudio.Ensure();
+            if (GameAudio.Instance != null) GameAudio.Instance.PlayDistantGunshot(origin);
         }
 
         public bool IsEnemy(PlayerNet other)

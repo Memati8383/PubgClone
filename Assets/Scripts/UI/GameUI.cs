@@ -22,6 +22,10 @@ namespace PubgClone
         private Screen _settingsReturn = Screen.Menu;
         private bool _built;
 
+        private RectTransform _reconnectRoot;
+        private Text _reconnectStatus;
+        private bool _reconnecting;
+
         public Screen Current => _current;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -89,6 +93,7 @@ namespace PubgClone
             _results.Build(root);
             _settings = new SettingsPanel(this);
             _settings.Build(root);
+            BuildReconnectOverlay(root);
 
             _menu.Root.gameObject.SetActive(false);
             _lobby.Root.gameObject.SetActive(false);
@@ -97,6 +102,73 @@ namespace PubgClone
             _settings.Root.gameObject.SetActive(false);
 
             _current = Screen.Menu;
+            Show(Screen.Menu);
+        }
+
+        /// <summary>Connection-lost overlay: sits above every screen, never a Screen state.</summary>
+        private void BuildReconnectOverlay(RectTransform root)
+        {
+            _reconnectRoot = UIBuild.Node("ReconnectOverlay", root);
+            UIBuild.Stretch(_reconnectRoot);
+
+            Image dim = UIBuild.Img("Dim", _reconnectRoot, UIBuild.ModalBg, true);
+            UIBuild.Stretch(dim.rectTransform);
+
+            Image card = UIBuild.Img("Card", _reconnectRoot, new Color(0.07f, 0.08f, 0.11f, 0.98f));
+            UIBuild.Place(card.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                Vector2.zero, new Vector2(600f, 320f));
+            Transform c = card.transform;
+            Vector2 top = new Vector2(0.5f, 1f);
+
+            Text title = UIBuild.Label("Title", c, "BAGLANTI KOPTU", 40, UIBuild.White, TextAnchor.MiddleCenter, FontStyle.Bold);
+            UIBuild.Place(title.rectTransform, top, top, new Vector2(0f, -34f), new Vector2(540f, 56f));
+
+            Image underline = UIBuild.Img("Underline", c, UIBuild.Accent);
+            UIBuild.Place(underline.rectTransform, top, top, new Vector2(0f, -92f), new Vector2(220f, 5f));
+
+            _reconnectStatus = UIBuild.Label("Status", c, "Sunucu baglantisi kesildi.", 24, UIBuild.Dim, TextAnchor.MiddleCenter);
+            UIBuild.Place(_reconnectStatus.rectTransform, top, top, new Vector2(0f, -116f), new Vector2(540f, 68f));
+
+            Button retry = UIBuild.Btn(c, "RetryBtn", "YENIDEN BAGLAN", UIBuild.Accent, UIBuild.Ink, 26,
+                OnReconnectClicked, out _);
+            UIBuild.Place(retry.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(-120f, 42f), new Vector2(270f, 68f));
+
+            Button exit = UIBuild.Btn(c, "ExitBtn", "CIKIS", UIBuild.Danger, UIBuild.White, 26,
+                OnReconnectExitClicked, out _);
+            UIBuild.Place(exit.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(160f, 42f), new Vector2(220f, 68f));
+
+            _reconnectRoot.gameObject.SetActive(false);
+            _reconnectRoot.SetAsLastSibling();
+        }
+
+        private async void OnReconnectClicked()
+        {
+            NetBootstrap nb = NetBootstrap.Instance;
+            if (nb == null || _reconnecting) return;
+            _reconnecting = true;
+            if (_reconnectStatus != null) _reconnectStatus.text = "Yeniden baglaniliyor...";
+            bool ok = false;
+            try
+            {
+                ok = await nb.ReconnectAsync();
+            }
+            finally
+            {
+                _reconnecting = false;
+            }
+            if (!ok && _reconnectStatus != null)
+            {
+                _reconnectStatus.text = string.IsNullOrEmpty(nb.Status) ? "Baglanilamadi." : nb.Status;
+            }
+        }
+
+        private void OnReconnectExitClicked()
+        {
+            NetBootstrap nb = NetBootstrap.Instance;
+            if (nb != null) nb.Leave();
+            if (_reconnectRoot != null) _reconnectRoot.gameObject.SetActive(false);
             Show(Screen.Menu);
         }
 
@@ -126,6 +198,13 @@ namespace PubgClone
             {
                 prev.OnHide();
                 prev.Root.gameObject.SetActive(false);
+            }
+
+            // Returning to the menu drops the HUD state left over from the finished match.
+            if (s == Screen.Menu)
+            {
+                if (_hud != null && _hud != prev) _hud.OnHide();
+                HudSignals.SetPrompt(null);
             }
 
             next.Root.gameObject.SetActive(true);
@@ -160,12 +239,25 @@ namespace PubgClone
 
             UIPanel active = PanelOf(_current);
             if (active != null) active.Tick(Time.unscaledDeltaTime);
+
+            TickReconnectOverlay();
+        }
+
+        private void TickReconnectOverlay()
+        {
+            if (_reconnectRoot == null) return;
+            NetBootstrap nb = NetBootstrap.Instance;
+            bool lost = nb != null && nb.ConnectionLost;
+            if (_reconnectRoot.gameObject.activeSelf != lost) _reconnectRoot.gameObject.SetActive(lost);
+            if (!lost || _reconnecting || _reconnectStatus == null) return;
+            string status = string.IsNullOrEmpty(nb.Status) ? "Sunucu baglantisi kesildi." : nb.Status;
+            if (!string.Equals(_reconnectStatus.text, status)) _reconnectStatus.text = status;
         }
 
         private void AutoTransitions()
         {
             MatchDirector director = MatchDirector.Instance;
-            if (director == null) return;
+            if (director == null || !director.IsSpawned) return;
 
             NetBootstrap nb = NetBootstrap.Instance;
             if (nb == null || nb.Manager == null || !nb.Manager.IsListening) return;

@@ -101,7 +101,9 @@ namespace PubgClone
         private void OnMenuClicked()
         {
             NetBootstrap nb = NetBootstrap.Instance;
-            if (nb != null && nb.Manager != null) nb.Manager.Shutdown();
+            if (nb != null) nb.Leave();
+            else if (MatchDirector.Instance != null && MatchDirector.Instance.NetworkManager != null)
+                MatchDirector.Instance.NetworkManager.Shutdown();
             _ui.Show(GameUI.Screen.Menu);
         }
     }

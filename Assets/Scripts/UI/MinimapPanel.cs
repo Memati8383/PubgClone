@@ -25,12 +25,15 @@ namespace PubgClone
         private static Texture2D _emptyTexture;
         private static Sprite _ringSprite;
         private static Sprite _arrowSprite;
+        private static Sprite _teamDotSprite;
 
         private RectTransform _root;
         private RectTransform _canvasParent;
         private RectTransform _mapArea;
         private RectTransform _content;
         private RectTransform _poiLayer;
+        private RectTransform _teamLayer;
+        private readonly List<Image> _teamDots = new List<Image>();
         private RawImage _mapImage;
         private Image _zoneRing;
         private Image _playerArrow;
@@ -41,6 +44,8 @@ namespace PubgClone
         private RectTransform _fullRoot;
         private RectTransform _fullContent;
         private RectTransform _fullPoiLayer;
+        private RectTransform _fullTeamLayer;
+        private readonly List<Image> _fullTeamDots = new List<Image>();
         private RawImage _fullImage;
         private Image _fullZoneRing;
         private Image _fullArrow;
@@ -131,6 +136,9 @@ namespace PubgClone
             _poiLayer = UIBuild.Node("PoiLayer", _content);
             UIBuild.Stretch(_poiLayer);
 
+            _teamLayer = UIBuild.Node("TeamLayer", _content);
+            UIBuild.Stretch(_teamLayer);
+
             _playerArrow = UIBuild.Img("PlayerArrow", _content, Color.white);
             _playerArrow.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
             _playerArrow.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
@@ -188,6 +196,9 @@ namespace PubgClone
 
             _fullPoiLayer = UIBuild.Node("PoiLayer", _fullContent);
             UIBuild.Stretch(_fullPoiLayer);
+
+            _fullTeamLayer = UIBuild.Node("TeamLayer", _fullContent);
+            UIBuild.Stretch(_fullTeamLayer);
 
             _fullArrow = UIBuild.Img("PlayerArrow", _fullContent, Color.white);
             _fullArrow.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
@@ -302,6 +313,7 @@ namespace PubgClone
             ZoneController zone = ZoneController.Instance;
 
             UpdatePlayerArrow(local, _playerArrow);
+            UpdateTeamMarkers(local, director, _teamLayer, _teamDots, MapSize, 8f);
             UpdateZone(local, zone, generated);
             if (_fullOpen) RefreshFullMap();
         }
@@ -327,6 +339,7 @@ namespace PubgClone
             ZoneController zone = ZoneController.Instance;
 
             UpdatePlayerArrow(local, _fullArrow);
+            UpdateTeamMarkers(local, director, _fullTeamLayer, _fullTeamDots, FullMapSize - FullMapBorder * 2f, 12f);
             UpdateZoneRing(_fullZoneRing, zone, generated, FullMapSize - FullMapBorder * 2f);
         }
 
@@ -340,6 +353,83 @@ namespace PubgClone
             float yaw = 0f;
             if (local.Cam != null) yaw = local.Cam.YawDeg;
             arrow.rectTransform.localEulerAngles = new Vector3(0f, 0f, -yaw);
+        }
+
+        private void UpdateTeamMarkers(PlayerNet local, MatchDirector director, RectTransform layer, List<Image> dots, float size, float dotSize)
+        {
+            int used = 0;
+            if (layer != null && local != null && director != null)
+            {
+                int team = local.TeamId.Value;
+                if (team != 0)
+                {
+                    var players = director.Players;
+                    for (int i = 0; i < players.Count; i++)
+                    {
+                        PlayerNet p = players[i];
+                        if (p == null || p == local || !p.IsAlive) continue;
+                        if (p.TeamId.Value != team) continue;
+
+                        Image dot = AcquireTeamDot(dots, layer, dotSize);
+                        Vector2 pos = WorldToMap(p.transform.position.x, p.transform.position.z, size);
+                        float pad = dotSize * 0.5f;
+                        pos.x = Mathf.Clamp(pos.x, pad, size - pad);
+                        pos.y = Mathf.Clamp(pos.y, pad, size - pad);
+                        dot.rectTransform.anchoredPosition = pos;
+                        if (!dot.gameObject.activeSelf) dot.gameObject.SetActive(true);
+                        used++;
+                    }
+                }
+            }
+
+            for (int i = used; i < dots.Count; i++)
+            {
+                if (dots[i] != null && dots[i].gameObject.activeSelf) dots[i].gameObject.SetActive(false);
+            }
+        }
+
+        private static Image AcquireTeamDot(List<Image> dots, RectTransform layer, float dotSize)
+        {
+            for (int i = dots.Count - 1; i >= 0; i--)
+            {
+                if (dots[i] == null) dots.RemoveAt(i);
+            }
+
+            Image dot = UIBuild.Img("TeamDot" + dots.Count, layer, new Color(0.25f, 0.95f, 0.35f, 1f));
+            dot.sprite = TeamDotSprite();
+            dot.raycastTarget = false;
+            PlaceMapChild(dot.rectTransform);
+            dot.rectTransform.sizeDelta = new Vector2(dotSize, dotSize);
+            dots.Add(dot);
+            return dot;
+        }
+
+        private static Sprite TeamDotSprite()
+        {
+            if (_teamDotSprite != null) return _teamDotSprite;
+
+            const int size = 8;
+            Texture2D tex = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            tex.filterMode = FilterMode.Point;
+            tex.wrapMode = TextureWrapMode.Clamp;
+
+            Color32[] pixels = new Color32[size * size];
+            float c = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = x - c;
+                    float dy = y - c;
+                    bool on = dx * dx + dy * dy <= 3.4f * 3.4f;
+                    pixels[y * size + x] = on ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 0);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            _teamDotSprite = Sprite.Create(tex, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), 100f);
+            return _teamDotSprite;
         }
 
         private static void UpdateZoneRing(Image ring, ZoneController zone, bool generated, float size)

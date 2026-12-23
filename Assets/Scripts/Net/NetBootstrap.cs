@@ -30,6 +30,13 @@ namespace PubgClone
         public bool Busy { get; private set; }
         public TeamMode SelectedMode = TeamMode.Solo;
         public string PlayerName = "Player";
+        /// <summary>True after the local client lost its link to the host, until reconnect or leave.</summary>
+        public bool ConnectionLost { get; private set; }
+        /// <summary>Last relay code a client joined with; used by ReconnectAsync after a shutdown.</summary>
+        public string LastJoinCode => _lastCode;
+
+        private string _lastCode;
+        private bool _suppressDisconnect;
 
         public static event Action<string> StatusChanged;
         public static event Action<string> JoinCodeChanged;
@@ -95,6 +102,7 @@ namespace PubgClone
             {
                 if (!await EnsureSignedIn()) return false;
 
+                ShutdownNetworkSession();
                 SelectedMode = mode;
                 _seed = UnityEngine.Random.Range(1, 999999);
                 int maxConnections = Mathf.Clamp(maxPlayers - 1, 1, GameInfo.MaxPlayers - 1);
@@ -111,7 +119,14 @@ namespace PubgClone
                     false);
 
                 Transport.SetRelayServerData(data);
-                Manager.StartHost();
+                if (!Manager.StartHost())
+                {
+                    SetStatus("Sunucu baslatilamadi.");
+                    ShutdownNetworkSession();
+                    return false;
+                }
+                _lastCode = null;
+                ConnectionLost = false;
 
                 JoinCodeChanged?.Invoke(JoinCode);
                 await CreateLobbyRecordAsync(mode, maxPlayers);
@@ -166,7 +181,9 @@ namespace PubgClone
             {
                 if (!await EnsureSignedIn()) return false;
 
-                JoinAllocation join = await RelayService.Instance.JoinAllocationAsync(joinCode.Trim().ToUpperInvariant());
+                string normalizedCode = joinCode.Trim().ToUpperInvariant();
+                ShutdownNetworkSession();
+                JoinAllocation join = await RelayService.Instance.JoinAllocationAsync(normalizedCode);
                 var data = new RelayServerData(
                     join.RelayServer.IpV4,
                     (ushort)join.RelayServer.Port,
@@ -177,7 +194,12 @@ namespace PubgClone
                     false);
 
                 Transport.SetRelayServerData(data);
-                Manager.StartClient();
+                if (!Manager.StartClient())
+                {
+                    SetStatus("Baglanti baslatilamadi.");
+                    return false;
+                }
+                _lastCode = normalizedCode;
                 SetStatus("Sunucuya baglaniliyor...");
                 return true;
             }
@@ -196,18 +218,52 @@ namespace PubgClone
 
         public void HostOffline(TeamMode mode)
         {
+            if (Manager == null) return;
+            ShutdownNetworkSession();
             SelectedMode = mode;
             _seed = UnityEngine.Random.Range(1, 999999);
-            Transport.SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
-            Manager.StartHost();
+            if (Transport != null) Transport.SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
+            if (!Manager.StartHost())
+            {
+                SetStatus("Yerel mac baslatilamadi.");
+                return;
+            }
+            ConnectionLost = false;
             SetStatus("Yerel mac basladi.");
         }
 
         public void JoinDirect(string ip)
         {
-            Transport.SetConnectionData(string.IsNullOrWhiteSpace(ip) ? "127.0.0.1" : ip.Trim(), 7777);
-            Manager.StartClient();
-            SetStatus("Baglaniliyor: " + ip);
+            if (Manager == null) return;
+            ShutdownNetworkSession();
+            string host = string.IsNullOrWhiteSpace(ip) ? "127.0.0.1" : ip.Trim();
+            if (Transport != null) Transport.SetConnectionData(host, 7777);
+            if (!Manager.StartClient())
+            {
+                SetStatus("Baglanti baslatilamadi: " + host);
+                return;
+            }
+            SetStatus("Baglaniliyor: " + host);
+        }
+
+        // ---- Reconnect ----------------------------------------------------------------
+
+        /// <summary>
+        /// Re-joins the last relay room after a disconnect: shuts any stale session down, resets the
+        /// transport and starts a fresh client with the saved join code.
+        /// </summary>
+        public async Task<bool> ReconnectAsync()
+        {
+            if (Manager == null || Busy) return false;
+            if (string.IsNullOrWhiteSpace(_lastCode))
+            {
+                SetStatus("Yeniden baglanilacak oda yok.");
+                return false;
+            }
+
+            string code = _lastCode;
+            ShutdownNetworkSession();
+            return await JoinRelayAsync(code);
         }
 
         // ---- Lobby list ----------------------------------------------------------------
@@ -235,6 +291,10 @@ namespace PubgClone
 
         private void OnClientConnected(ulong clientId)
         {
+            if (!Manager.IsServer && clientId == Manager.LocalClientId)
+            {
+                ConnectionLost = false;
+            }
             if (MatchDirector.Instance == null) return;
             var director = MatchDirector.Instance;
 
@@ -250,18 +310,42 @@ namespace PubgClone
         private void OnClientDisconnected(ulong clientId)
         {
             if (Manager == null) return;
+            if (_suppressDisconnect) return;
             if (!Manager.IsServer && clientId == Manager.LocalClientId)
             {
+                ConnectionLost = true;
                 SetStatus("Baglanti koptu.");
             }
+        }
+
+        /// <summary>
+        /// Clean end of a session: stops the NetworkManager, puts the transport back on direct
+        /// connection defaults so the next StartHost/StartClient works, and clears room state.
+        /// </summary>
+        private void ShutdownNetworkSession()
+        {
+            if (Manager == null) return;
+            _suppressDisconnect = true;
+            try
+            {
+                if (Manager.IsListening) Manager.Shutdown();
+                if (Transport != null) Transport.SetConnectionData("127.0.0.1", 7777, "127.0.0.1");
+            }
+            finally
+            {
+                _suppressDisconnect = false;
+            }
+            JoinCode = null;
+            LobbyId = null;
         }
 
         public void Leave()
         {
             if (Manager == null) return;
-            if (Manager.IsServer) Manager.Shutdown();
-            else Manager.Shutdown();
-            JoinCode = null;
+            ShutdownNetworkSession();
+            _lastCode = null;
+            ConnectionLost = false;
+            SetStatus("");
         }
     }
 }

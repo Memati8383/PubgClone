@@ -185,6 +185,7 @@ namespace PubgClone
             }
 
             ProjectileSystem.Instance.Fire(origin, dir, def, _player, _player.NetId);
+            _player.NotifyGunshot(origin, dir, def.Id);
 
             // Recoil kicks the real aim, so the player has to pull back down.
             float adsScale = _cam.IsAiming ? 0.72f : 1f;
