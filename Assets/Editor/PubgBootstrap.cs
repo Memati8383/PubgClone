@@ -155,6 +155,7 @@ namespace PubgClone.EditorTools
             root.AddComponent<PlayerInteractor>();
             root.AddComponent<BotBrain>();
             root.AddComponent<PlayerFlight>();
+            root.AddComponent<ParachuteVisual>();
 
             var visual = root.AddComponent<CharacterVisual>();
             visual.IsBot = false;

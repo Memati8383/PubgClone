@@ -19,6 +19,12 @@ namespace PubgClone
             }
         }
 
+        private void Update()
+        {
+            var net = GetComponentInParent<PlayerNet>();
+            if (net != null && net.IsSpawned && net.Deploy.Value == PlayerFlight.ModePlane) SetVisible(false);
+        }
+
         public void SetVisible(bool visible)
         {
             if (_visible == visible) return;

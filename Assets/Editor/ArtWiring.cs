@@ -260,8 +260,9 @@ namespace PubgClone.EditorTools
         /// <summary>X Bot from the locomotion packs: same rig the clips were authored on.</summary>
         private static GameObject BuildCharacter()
         {
-            const string srcPath = "Assets/Art/Characters/anim_rifle_pack/X Bot.fbx";
-            var src = AssetDatabase.LoadAssetAtPath<GameObject>(srcPath);
+            // Soldier mesh; fall back to X Bot if the soldier is missing.
+            var src = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Characters/tactical_soldier/source/soldier.glb");
+            if (src == null) src = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Characters/anim_rifle_pack/X Bot.fbx");
             if (src == null) { Debug.LogWarning("[ArtWiring] X Bot.fbx yok"); return null; }
 
             var instance = Object.Instantiate(src);
@@ -275,14 +276,19 @@ namespace PubgClone.EditorTools
             var controller = AnimatorController.CreateAnimatorControllerAtPath(ctrlPath);
             var sm = controller.layers[0].stateMachine;
 
-            const string packDir = "Assets/Art/Characters/anim_rifle_pack";
+            // Rifle-pack clips live on the X Bot skeleton; the soldier has its own 23 clips on its
+            // own rig, so the source determines which set drives the controller.
+            bool soldierRig = src.name.ToLowerInvariant().Contains("soldier");
+            string packDir = soldierRig ? "Assets/Art/Characters/tactical_soldier/source" : "Assets/Art/Characters/anim_rifle_pack";
+            string packFilter = soldierRig ? "*.glb" : "*.fbx";
             int added = 0;
-            foreach (var f in Directory.GetFiles(packDir, "*.fbx"))
+            foreach (var f in Directory.GetFiles(packDir, packFilter))
             {
                 string name = Path.GetFileNameWithoutExtension(f);
                 if (name == "X Bot") continue;
 
                 string assetPath = packDir + "/" + Path.GetFileName(f);
+                if (soldierRig) continue;   // handled below: all clips come from the single glb
                 AnimationClip clip = null;
                 foreach (var o in AssetDatabase.LoadAllAssetsAtPath(assetPath))
                 {
@@ -297,6 +303,17 @@ namespace PubgClone.EditorTools
                 st.motion = clip;
                 added++;
             }
+            if (soldierRig)
+            {
+                foreach (var o in AssetDatabase.LoadAllAssetsAtPath(packDir + "/soldier.glb"))
+                {
+                    if (!(o is AnimationClip c) || c.name.StartsWith("__")) continue;
+                    c.wrapMode = c.name.Contains("idle") || c.name.Contains("walk") || c.name.Contains("run") || c.name.Contains("pron") || c.name.Contains("crouch") ? WrapMode.Loop : WrapMode.ClampForever;
+                    var st = sm.AddState(c.name);
+                    st.motion = c;
+                    added++;
+                }
+            }
             Debug.Log("[ArtWiring] character states: " + added);
 
             var animator = instance.GetComponentInChildren<Animator>();
@@ -304,7 +321,11 @@ namespace PubgClone.EditorTools
             animator.runtimeAnimatorController = controller;
             animator.applyRootMotion = false;
 
-            if (instance.GetComponent<LocomotionAnimator>() == null) instance.AddComponent<LocomotionAnimator>();
+            if (soldierRig)
+            {
+                if (instance.GetComponent<SoldierAnimator>() == null) instance.AddComponent<SoldierAnimator>();
+            }
+            else if (instance.GetComponent<LocomotionAnimator>() == null) instance.AddComponent<LocomotionAnimator>();
 
             return SavePrefab(instance, "Character");
         }
