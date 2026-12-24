@@ -157,6 +157,11 @@ namespace PubgClone.EditorTools
             controller.AddParameter("TurnLeft", AnimatorControllerParameterType.Trigger);
             controller.AddParameter("TurnRight", AnimatorControllerParameterType.Trigger);
 
+            var layer0 = controller.layers[0];
+            layer0.name = "Locomotion";
+            layer0.iKPass = true;   // left-hand weapon IK
+            controller.layers = new[] { layer0 };
+
             var sm = controller.layers[0].stateMachine;
             sm.name = "Locomotion";
 
@@ -303,6 +308,7 @@ namespace PubgClone.EditorTools
                 existing.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
                 existing.name = name;
                 ApplyLoop(existing, loop);
+                ApplyFootstepEvents(existing, name);
                 EditorUtility.SetDirty(existing);
                 return existing;
             }
@@ -311,9 +317,29 @@ namespace PubgClone.EditorTools
             copy.name = name;
             copy.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
             ApplyLoop(copy, loop);
+            ApplyFootstepEvents(copy, name);
             AssetDatabase.CreateAsset(copy, assetPath);
             EditorUtility.SetDirty(copy);
             return AssetDatabase.LoadAssetAtPath<AnimationClip>(assetPath);
+        }
+
+        /// <summary>Walk/run/sprint/strafe clips carry two footstep events at 22% and 72%.</summary>
+        private static void ApplyFootstepEvents(AnimationClip clip, string name)
+        {
+            if (clip == null || clip.length < 0.15f) return;
+            bool moving = name.Contains("walk") || name.Contains("run")
+                || name.Contains("sprint") || name.Contains("strafe");
+            if (!moving)
+            {
+                if (clip.events != null && clip.events.Length > 0) AnimationUtility.SetAnimationEvents(clip, new AnimationEvent[0]);
+                return;
+            }
+            var events = new[]
+            {
+                new AnimationEvent { time = clip.length * 0.22f, functionName = "OnFootstepEvent" },
+                new AnimationEvent { time = clip.length * 0.72f, functionName = "OnFootstepEvent" },
+            };
+            AnimationUtility.SetAnimationEvents(clip, events);
         }
 
         private static void ApplyLoop(AnimationClip clip, bool loop)

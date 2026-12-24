@@ -23,6 +23,9 @@ namespace PubgClone
         private float _turnCooldown;
         private bool _dead;
         private int _deathType;
+        private Transform _spine;
+        private float _aimWeight;
+        private float _nextFootstepAt;
 
         private void Awake()
         {
@@ -30,6 +33,7 @@ namespace PubgClone
             _motor = GetComponentInParent<PlayerMotor>();
             _net = GetComponentInParent<PlayerNet>();
             _cc = GetComponentInParent<CharacterController>();
+            if (_anim != null) _spine = _anim.GetBoneTransform(HumanBodyBones.Spine);
 
             if (_anim != null && _anim.parameters != null)
             {
@@ -93,6 +97,68 @@ namespace PubgClone
             _anim.SetBool("Crouching", crouching);
             _anim.SetBool("Aiming", aiming);
             _anim.SetBool("Dead", dead);
+        }
+
+        /// <summary>
+        /// Aim offset: after the Animator evaluates the pose, the spine leans by camera pitch.
+        /// Only the local owner aims; remote bodies stay on the animation pose.
+        /// </summary>
+        private void LateUpdate()
+        {
+            if (_anim == null || _spine == null) return;
+
+            float targetWeight = 0f;
+            float angle = 0f;
+            if (_net != null && _net.IsAlive && _net.Cam != null && _net.IsOwner && !_net.IsBot.Value)
+            {
+                angle = Mathf.Clamp(_net.Cam.Pitch * 0.55f, -28f, 28f);
+                targetWeight = _motor != null && _motor.IsAds ? 1f : 0.35f;
+                if (_net.Deploy.Value != PlayerFlight.ModeGround) targetWeight = 0f;
+            }
+
+            _aimWeight = Mathf.MoveTowards(_aimWeight, targetWeight, Time.deltaTime * 6f);
+            if (_aimWeight > 0.001f && Mathf.Abs(angle) > 0.01f)
+            {
+                _spine.localRotation = _spine.localRotation * Quaternion.Euler(angle * _aimWeight, 0f, 0f);
+            }
+        }
+
+        /// <summary>Two-hand weapon hold: left hand IK snaps to the foregrip of the held weapon.</summary>
+        private void OnAnimatorIK(int layerIndex)
+        {
+            if (_anim == null || _net == null) return;
+
+            Transform weapon = _net.Weapon != null ? _net.Weapon.VisualTransform : null;
+            bool firstPerson = _net.IsOwner && !_net.IsBot.Value && _net.Cam != null && _net.Cam.FirstPerson;
+            bool ok = weapon != null && _net.IsAlive && _net.Deploy.Value == PlayerFlight.ModeGround && !firstPerson;
+
+            if (!ok)
+            {
+                _anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, 0f);
+                _anim.SetIKRotationWeight(AvatarIKGoal.LeftHand, 0f);
+                _anim.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, 0f);
+                return;
+            }
+
+            Vector3 target = weapon.TransformPoint(new Vector3(0f, -0.03f, 0.17f));
+            _anim.SetIKPositionWeight(AvatarIKGoal.LeftHand, 1f);
+            _anim.SetIKPosition(AvatarIKGoal.LeftHand, target);
+            _anim.SetIKRotationWeight(AvatarIKGoal.LeftHand, 0f);
+
+            Vector3 elbow = _net.transform.position - _net.transform.right * 0.35f
+                          + Vector3.up * 1.25f + _net.transform.forward * 0.15f;
+            _anim.SetIKHintPositionWeight(AvatarIKHint.LeftElbow, 0.6f);
+            _anim.SetIKHintPosition(AvatarIKHint.LeftElbow, elbow);
+        }
+
+        /// <summary>Animation event target on every walk/run/sprint/crouch/pistol clip.</summary>
+        public void OnFootstepEvent()
+        {
+            if (_motor == null || _net == null || !_net.IsAlive) return;
+            if (_net.Deploy.Value != PlayerFlight.ModeGround) return;
+            if (Time.time < _nextFootstepAt) return;
+            _nextFootstepAt = Time.time + 0.18f;
+            _motor.EmitFootstep();
         }
 
         /// <summary>0 front, 1 right, 2 back, 3 crouching; 4/5 headshot states exist in the graph.</summary>

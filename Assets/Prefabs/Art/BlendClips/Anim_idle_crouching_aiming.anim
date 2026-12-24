@@ -6,7 +6,7 @@ AnimationClip:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: Anim_idle_crouching_aiming
+  m_Name: idle crouching aiming
   serializedVersion: 8
   m_Legacy: 0
   m_Compressed: 0

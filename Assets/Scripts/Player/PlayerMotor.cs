@@ -15,6 +15,7 @@ namespace PubgClone
 
         private CharacterController _cc;
         private PlayerNet _net;
+        private int _footstepMode = -1;   // -1 unknown, 0 timer, 1 animation events
         private float _verticalVelocity;
         private float _stepTimer;
         private float _lastGroundedTime = -10f;
@@ -148,33 +149,45 @@ namespace PubgClone
             Vector3 velocity = planar + Vector3.up * _verticalVelocity;
             _cc.Move(velocity * dt);
 
-            // Footstep cadence scales with actual horizontal speed.
-            if (_cc.isGrounded && planar.sqrMagnitude > 0.5f)
+            // Footsteps: the Ch15 rig fires OnFootstepEvent from the blend clips; other rigs
+            // keep the timer cadence.
+            if (_footstepMode < 0) _footstepMode = GetComponentInChildren<MeshyAnimator>() != null ? 1 : 0;
+            if (_footstepMode == 0)
             {
-                _stepTimer -= dt * (speed / WalkSpeed);
-                if (_stepTimer <= 0f)
+                if (_cc.isGrounded && planar.sqrMagnitude > 0.5f)
                 {
-                    _stepTimer = IsSprinting ? 0.32f : 0.5f;
-                    bool loud = !IsCrouching && !IsProne;
-                    float footVol = loud ? 0.5f : 0.16f;
-                    int surface = SurfaceUnder();
-
-                    // The owner hears its own step locally; every other peer gets it over the
-                    // PlayerNet footstep RPC. Bots run on the server, so their steps ride the RPC too.
-                    bool localOwner = _net == null || (_net.IsOwner && !_net.IsBot.Value);
-                    if (localOwner)
+                    _stepTimer -= dt * (speed / WalkSpeed);
+                    if (_stepTimer <= 0f)
                     {
-                        GameAudio.Ensure();
-                        if (GameAudio.Instance != null)
-                            GameAudio.Instance.PlayFootstep(transform.position, footVol, surface);
+                        _stepTimer = IsSprinting ? 0.32f : 0.5f;
+                        EmitFootstep();
                     }
-                    if (_net != null) _net.NotifyFootstep(transform.position, footVol, surface);
+                }
+                else
+                {
+                    _stepTimer = Mathf.Min(_stepTimer, 0.2f);
                 }
             }
-            else
+        }
+
+        /// <summary>One footstep: local audio for the owner, RPC for every other peer.</summary>
+        public void EmitFootstep()
+        {
+            if (_cc == null || !_cc.isGrounded) return;
+            if (_net != null && _net.IsSpawned && (!_net.IsAlive || _net.Deploy.Value != PlayerFlight.ModeGround)) return;
+
+            bool loud = !IsCrouching && !IsProne;
+            float footVol = loud ? 0.5f : 0.16f;
+            int surface = SurfaceUnder();
+
+            bool localOwner = _net == null || (_net.IsOwner && !_net.IsBot.Value);
+            if (localOwner)
             {
-                _stepTimer = Mathf.Min(_stepTimer, 0.2f);
+                GameAudio.Ensure();
+                if (GameAudio.Instance != null)
+                    GameAudio.Instance.PlayFootstep(transform.position, footVol, surface);
             }
+            if (_net != null) _net.NotifyFootstep(transform.position, footVol, surface);
         }
 
         /// <summary>0 dirt, 1 grass, 2 concrete, 3 wood — read off whatever the controller is standing on.</summary>

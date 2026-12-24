@@ -24,6 +24,8 @@ namespace PubgClone
 
         public float CurrentSpread => _spread;
         public bool IsReloading => _reloadTimer > 0f;
+        /// <summary>Weapon visual root for other systems (left-hand IK, muzzle-based effects).</summary>
+        public Transform VisualTransform => _visual != null ? _visual.transform : null;
 
         private void Awake()
         {
