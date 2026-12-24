@@ -3,9 +3,10 @@ using UnityEngine;
 namespace PubgClone
 {
     /// <summary>
-    /// Meshy soldier driven by the blend-tree controller (CharacterCh15Blend). Every frame it
-    /// writes the locomotion parameters; the Animator blends idle / walk / run / sprint by speed
-    /// and direction, and switches stance, jump and death states through its own transitions.
+    /// Meshy soldier driven by CharacterCh15Blend. Locomotion and aim states are blend trees
+    /// (weapon type selects armed/aim/crouch/pistol/unarmed), jump is a trigger chain
+    /// (JumpStart -> Jump up -> Jump loop, Land -> Jump down), turns and death variants fire
+    /// from the body yaw and the hit direction.
     /// </summary>
     public class MeshyAnimator : MonoBehaviour
     {
@@ -15,6 +16,14 @@ namespace PubgClone
         private CharacterController _cc;
         private bool _blendParams;
 
+        private bool _airInit;
+        private bool _wasAirborne;
+        private bool _yawInit;
+        private float _lastYaw;
+        private float _turnCooldown;
+        private bool _dead;
+        private int _deathType;
+
         private void Awake()
         {
             _anim = GetComponentInChildren<Animator>();
@@ -22,7 +31,6 @@ namespace PubgClone
             _net = GetComponentInParent<PlayerNet>();
             _cc = GetComponentInParent<CharacterController>();
 
-            // Older controller assets have no parameters; stay quiet instead of logging every frame.
             if (_anim != null && _anim.parameters != null)
             {
                 for (int i = 0; i < _anim.parameters.Length; i++)
@@ -38,11 +46,11 @@ namespace PubgClone
 
             bool dead = _net != null && !_net.IsAlive;
             bool airborne = _net != null && _net.Deploy.Value != PlayerFlight.ModeGround;
-            bool armed = _net != null && _net.Inventory != null && _net.Inventory.ActiveWeaponId != ItemIds.None;
+            ushort weaponId = _net != null && _net.Inventory != null ? _net.Inventory.ActiveWeaponId : ItemIds.None;
+            int weaponType = weaponId == ItemIds.None ? 0 : (weaponId == ItemIds.Pistol92 ? 2 : 1);
             bool crouching = _motor.IsCrouching || _motor.IsProne;
+            bool aiming = _motor.IsAds;
 
-            // Local velocity in the body frame: forward = +Z, right = +X. Normalising by walk
-            // speed makes 1.0 the run ring and 1.6 the sprint ring of the 2D blend tree.
             Vector3 velocity = _cc != null ? _cc.velocity : Vector3.zero;
             Vector3 local = transform.InverseTransformDirection(velocity);
             local.y = 0f;
@@ -52,13 +60,57 @@ namespace PubgClone
             float moveZ = Mathf.Clamp(local.z / PlayerMotor.WalkSpeed, -1.8f, 1.8f);
             if (speed < 0.04f) { moveX = 0f; moveZ = 0f; speed = 0f; }
 
+            // ---- Death: pick the variant once on the alive -> dead edge ---------------------
+            if (dead && !_dead)
+            {
+                _dead = true;
+                _deathType = PickDeathType(crouching);
+            }
+            else if (!dead)
+            {
+                _dead = false;
+            }
+            _anim.SetInteger("DeathType", _deathType);
+
+            // ---- Jump triggers: ground -> air starts the jump-up, air -> ground lands ------
+            if (!_airInit)
+            {
+                _airInit = true;
+                _wasAirborne = airborne;
+            }
+            if (airborne && !_wasAirborne) _anim.SetTrigger("JumpStart");
+            else if (!airborne && _wasAirborne) _anim.SetTrigger("Land");
+            _wasAirborne = airborne;
+
+            // Turn clips stay in the graph behind the TurnLeft/TurnRight triggers; the body
+            // yaw here snaps to the camera so an automatic trigger only fought the locomotion
+            // blend. Callers can fire SetTrigger("TurnLeft"/"TurnRight") when a turn state is wanted.
+
             _anim.SetFloat("MoveX", moveX);
             _anim.SetFloat("MoveZ", moveZ);
             _anim.SetFloat("Speed", speed);
-            _anim.SetBool("Armed", armed);
+            _anim.SetInteger("WeaponType", weaponType);
             _anim.SetBool("Crouching", crouching);
-            _anim.SetBool("Airborne", airborne);
+            _anim.SetBool("Aiming", aiming);
             _anim.SetBool("Dead", dead);
+        }
+
+        /// <summary>0 front, 1 right, 2 back, 3 crouching; 4/5 headshot states exist in the graph.</summary>
+        private int PickDeathType(bool crouching)
+        {
+            if (crouching) return 3;
+            int attackerId = _net != null ? _net.LastAttacker.Value : -1;
+            var director = MatchDirector.Instance;
+            var attacker = director != null ? director.Find(attackerId) : null;
+            if (attacker == null || attacker == _net) return 0;
+
+            Vector3 local = transform.InverseTransformDirection(attacker.transform.position - transform.position);
+            local.y = 0f;
+            if (local.sqrMagnitude < 0.0001f) return 0;
+
+            if (local.z > Mathf.Abs(local.x)) return 0;       // attacker in front
+            if (local.z < -Mathf.Abs(local.x)) return 2;       // attacker behind
+            return 1;                                          // side
         }
     }
 }

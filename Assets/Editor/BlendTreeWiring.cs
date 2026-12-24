@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEditor.Animations;
@@ -8,11 +7,12 @@ using UnityEngine;
 namespace PubgClone.EditorTools
 {
     /// <summary>
-    /// Builds the Ch15 humanoid controller around two locomotion blend trees.
-    /// Sources are the 52 discrete clips already in CharacterCh15.controller; every clip used by
-    /// a blend tree is lifted into a looping .anim asset so the Animator never holds on the last
-    /// frame, then a new controller (CharacterCh15Blend.controller) is generated and wired onto
-    /// CharacterCh15.prefab. The old controller stays on disk as a reference.
+    /// Builds the Ch15 humanoid controller around locomotion blend trees.
+    /// Locomotion: Armed / Armed Aim / Crouch / Crouch Aim / Pistol / Pistol Aim / Unarmed.
+    /// Overrides: Jump up/loop/down, turn-left/right, crouch turns, four death variants.
+    /// All clips used by the graph are lifted into looping .anim assets so nothing holds
+    /// on the last frame. Pistol clips come from anim_pistol_pack, the rest from the old
+    /// discrete CharacterCh15.controller. Old controller stays on disk as reference.
     /// </summary>
     public static class BlendTreeWiring
     {
@@ -20,6 +20,7 @@ namespace PubgClone.EditorTools
         private const string NewCtrlPath = "Assets/Prefabs/Art/CharacterCh15Blend.controller";
         private const string PrefabPath = "Assets/Prefabs/Art/CharacterCh15.prefab";
         private const string ClipDir = "Assets/Prefabs/Art/BlendClips";
+        private const string PistolDir = "Assets/Art/Characters/anim_pistol_pack";
 
         private static readonly (string State, float X, float Y)[] ArmedPositions =
         {
@@ -38,6 +39,15 @@ namespace PubgClone.EditorTools
             ("sprint backward left", -1f, -1.6f), ("sprint backward right", 1f, -1.6f),
         };
 
+        private static readonly (string State, float X, float Y)[] ArmedAimPositions =
+        {
+            ("idle aiming", 0f, 0f),
+            ("walk forward", 0f, 0.5f), ("walk backward", 0f, -0.5f),
+            ("walk left", -0.5f, 0f), ("walk right", 0.5f, 0f),
+            ("run forward", 0f, 1f), ("run backward", 0f, -1f),
+            ("run left", -1f, 0f), ("run right", 1f, 0f),
+        };
+
         private static readonly (string State, float X, float Y)[] CrouchPositions =
         {
             ("idle crouching", 0f, 0f),
@@ -49,6 +59,25 @@ namespace PubgClone.EditorTools
             ("walk crouching forward right", 0.5f, 0.5f),
             ("walk crouching backward left", -0.5f, -0.5f),
             ("walk crouching backward right", 0.5f, -0.5f),
+        };
+
+        private static readonly (string State, float X, float Y)[] CrouchAimPositions =
+        {
+            ("idle crouching aiming", 0f, 0f),
+            ("walk crouching forward", 0f, 0.5f),
+            ("walk crouching backward", 0f, -0.5f),
+            ("walk crouching left", -0.5f, 0f),
+            ("walk crouching right", 0.5f, 0f),
+        };
+
+        private static readonly (string State, float X, float Y)[] PistolPositions =
+        {
+            ("pistol idle", 0f, 0f),
+            ("pistol walk", 0f, 0.5f), ("pistol walk backward", 0f, -0.5f),
+            ("pistol walk arc", 0.5f, 0.5f), ("pistol walk backward arc", 0.5f, -0.5f),
+            ("pistol run", 0f, 1f), ("pistol run backward", 0f, -1f),
+            ("pistol run arc", 1f, 0.5f), ("pistol run backward arc", 1f, -0.5f),
+            ("pistol strafe", 1f, 0f), ("pistol strafe (2)", -1f, 0f),
         };
 
         private static readonly (string State, float Threshold)[] UnarmedPositions =
@@ -68,7 +97,6 @@ namespace PubgClone.EditorTools
                 return;
             }
 
-            // 1) Map every discrete state name to its clip from the old controller.
             var source = new Dictionary<string, AnimationClip>();
             foreach (var st in oldController.layers[0].stateMachine.states)
             {
@@ -79,21 +107,34 @@ namespace PubgClone.EditorTools
             }
             Debug.Log("[Blend] kaynak klip: " + source.Count);
 
-            // 2) Lift every clip a blend tree needs into a looping .anim asset.
             if (!AssetDatabase.IsValidFolder(ClipDir))
             {
                 AssetDatabase.CreateFolder("Assets/Prefabs/Art", "BlendClips");
             }
 
+            // Every clip the graph needs, armed/unarmed from the old controller, pistol from its pack.
+            var names = ArmedPositions.Select(p => p.State)
+                .Concat(ArmedAimPositions.Select(p => p.State))
+                .Concat(CrouchPositions.Select(p => p.State))
+                .Concat(CrouchAimPositions.Select(p => p.State))
+                .Concat(UnarmedPositions.Select(p => p.State))
+                .Concat(PistolPositions.Select(p => p.State))
+                .Concat(new[]
+                {
+                    "jump up", "jump loop", "jump down",
+                    "turn 90 left", "turn 90 right",
+                    "crouching turn 90 left", "crouching turn 90 right",
+                    "death from front", "death from right", "death from the back",
+                    "death crouching headshot front", "death from front headshot", "death from back headshot",
+                })
+                .Distinct();
+
             var looping = new Dictionary<string, AnimationClip>();
-            foreach (string name in ArmedPositions.Select(p => p.State)
-                         .Concat(CrouchPositions.Select(p => p.State))
-                         .Concat(UnarmedPositions.Select(p => p.State))
-                         .Append("jump loop")
-                         .Append("death from front")
-                         .Distinct())
+            foreach (string name in names)
             {
-                if (!source.TryGetValue(name, out AnimationClip original))
+                AnimationClip original = null;
+                if (!source.TryGetValue(name, out original)) original = LoadPistolClip(name);
+                if (original == null)
                 {
                     Debug.LogWarning("[Blend] klip bulunamadi: " + name);
                     continue;
@@ -101,57 +142,125 @@ namespace PubgClone.EditorTools
                 looping[name] = EnsureLoopingClip(name, original);
             }
 
-            // 3) Build the new controller.
             AssetDatabase.DeleteAsset(NewCtrlPath);
             var controller = AnimatorController.CreateAnimatorControllerAtPath(NewCtrlPath);
             controller.AddParameter("MoveX", AnimatorControllerParameterType.Float);
             controller.AddParameter("MoveZ", AnimatorControllerParameterType.Float);
             controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
-            controller.AddParameter("Armed", AnimatorControllerParameterType.Bool);
+            controller.AddParameter("WeaponType", AnimatorControllerParameterType.Int);
             controller.AddParameter("Crouching", AnimatorControllerParameterType.Bool);
-            controller.AddParameter("Airborne", AnimatorControllerParameterType.Bool);
+            controller.AddParameter("Aiming", AnimatorControllerParameterType.Bool);
             controller.AddParameter("Dead", AnimatorControllerParameterType.Bool);
+            controller.AddParameter("DeathType", AnimatorControllerParameterType.Int);
+            controller.AddParameter("JumpStart", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("Land", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("TurnLeft", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("TurnRight", AnimatorControllerParameterType.Trigger);
 
             var sm = controller.layers[0].stateMachine;
             sm.name = "Locomotion";
 
-            BlendTree armedTree = Build2DTree(controller, "Armed Locomotion", "MoveX", "MoveZ", ArmedPositions, looping);
-            BlendTree crouchTree = Build2DTree(controller, "Crouch Locomotion", "MoveX", "MoveZ", CrouchPositions, looping);
-            BlendTree unarmedTree = BuildUnarmedTree(controller, looping);
+            AnimatorState armed = StateOf(sm, Blend2D(controller, "Armed Locomotion", ArmedPositions, looping));
+            AnimatorState armedAim = StateOf(sm, Blend2D(controller, "Armed Aim", ArmedAimPositions, looping));
+            AnimatorState crouch = StateOf(sm, Blend2D(controller, "Crouch Locomotion", CrouchPositions, looping));
+            AnimatorState crouchAim = StateOf(sm, Blend2D(controller, "Crouch Aim", CrouchAimPositions, looping));
+            AnimatorState unarmed = StateOf(sm, Blend1D(controller, "Unarmed Locomotion", "Speed", UnarmedPositions, looping));
+            AnimatorState pistol = StateOf(sm, Blend2D(controller, "Pistol Locomotion", PistolPositions, looping));
+            AnimatorState pistolAim = sm.AddState("Pistol Aim");
+            if (looping.TryGetValue("pistol idle", out AnimationClip pistolIdle)) pistolAim.motion = pistolIdle;
 
-            AnimatorState armedState = FindState(sm, armedTree);
-            AnimatorState crouchState = FindState(sm, crouchTree);
-            AnimatorState unarmedState = FindState(sm, unarmedTree);
+            AnimatorState jumpUp = Static(sm, "Jump Up", looping, "jump up");
+            AnimatorState jumpLoop = Static(sm, "Jump Loop", looping, "jump loop");
+            AnimatorState jumpDown = Static(sm, "Jump Down", looping, "jump down");
 
-            AnimatorState jumpState = sm.AddState("Jump");
-            if (looping.TryGetValue("jump loop", out AnimationClip jumpClip)) jumpState.motion = jumpClip;
-            AnimatorState deathState = sm.AddState("Death");
-            if (looping.TryGetValue("death from front", out AnimationClip deathClip)) deathState.motion = deathClip;
+            AnimatorState turnLeft = Static(sm, "Turn Left", looping, "turn 90 left");
+            AnimatorState turnRight = Static(sm, "Turn Right", looping, "turn 90 right");
+            AnimatorState crouchTurnLeft = Static(sm, "Crouch Turn Left", looping, "crouching turn 90 left");
+            AnimatorState crouchTurnRight = Static(sm, "Crouch Turn Right", looping, "crouching turn 90 right");
 
-            if (armedState != null) sm.defaultState = armedState;
+            AnimatorState deathFront = Static(sm, "Death Front", looping, "death from front");
+            AnimatorState deathRight = Static(sm, "Death Right", looping, "death from right");
+            AnimatorState deathBack = Static(sm, "Death Back", looping, "death from the back");
+            AnimatorState deathCrouch = Static(sm, "Death Crouching", looping, "death crouching headshot front");
+            AnimatorState deathFrontHead = Static(sm, "Death Front Headshot", looping, "death from front headshot");
+            AnimatorState deathBackHead = Static(sm, "Death Back Headshot", looping, "death from back headshot");
 
-            // 4) Transitions. Any-state first so Dead/Jump win on priority.
-            AddAnyState(sm, deathState, 0.12f, true, ("Dead", true));
-            AddAnyState(sm, jumpState, 0.12f, true, ("Airborne", true));
+            if (armed != null) sm.defaultState = armed;
 
-            AddTransition(armedState, unarmedState, 0.18f, ("Armed", false), ("Crouching", false), ("Dead", false), ("Airborne", false));
-            AddTransition(armedState, crouchState, 0.18f, ("Crouching", true), ("Airborne", false), ("Dead", false));
-            AddTransition(unarmedState, armedState, 0.18f, ("Armed", true), ("Crouching", false), ("Dead", false), ("Airborne", false));
-            AddTransition(unarmedState, crouchState, 0.18f, ("Crouching", true), ("Airborne", false), ("Dead", false));
-            AddTransition(crouchState, armedState, 0.18f, ("Crouching", false), ("Armed", true), ("Dead", false), ("Airborne", false));
-            AddTransition(crouchState, unarmedState, 0.18f, ("Crouching", false), ("Armed", false), ("Dead", false), ("Airborne", false));
+            AnimatorState[] ground = { armed, armedAim, crouch, crouchAim, unarmed, pistol, pistolAim };
+            AnimatorState[] deathStates = { deathFront, deathRight, deathBack, deathCrouch, deathFrontHead, deathBackHead };
 
-            AddTransition(jumpState, armedState, 0.15f, ("Airborne", false), ("Dead", false), ("Crouching", false), ("Armed", true));
-            AddTransition(jumpState, unarmedState, 0.15f, ("Airborne", false), ("Dead", false), ("Crouching", false), ("Armed", false));
-            AddTransition(jumpState, crouchState, 0.15f, ("Airborne", false), ("Dead", false), ("Crouching", true));
-            AddTransition(deathState, armedState, 0.25f, ("Dead", false), ("Crouching", false), ("Armed", true));
-            AddTransition(deathState, unarmedState, 0.25f, ("Dead", false), ("Crouching", false), ("Armed", false));
-            AddTransition(deathState, crouchState, 0.25f, ("Dead", false), ("Crouching", true));
+            // ---- Locomotion graph ------------------------------------------------------
+            AddTransition(armed, unarmed, 0.18f, Eq("WeaponType", 0), False("Crouching"), False("Dead"), False("Aiming"));
+            AddTransition(armed, pistol, 0.18f, Eq("WeaponType", 2), False("Crouching"), False("Dead"), False("Aiming"));
+            AddTransition(armed, crouch, 0.18f, True("Crouching"), False("Dead"));
+            AddTransition(armed, armedAim, 0.15f, True("Aiming"), False("Crouching"), False("Dead"));
+
+            AddTransition(armedAim, armed, 0.15f, False("Aiming"), False("Dead"));
+            AddTransition(armedAim, unarmed, 0.18f, Eq("WeaponType", 0), False("Crouching"), False("Dead"), False("Aiming"));
+            AddTransition(armedAim, pistol, 0.18f, Eq("WeaponType", 2), False("Crouching"), False("Dead"), False("Aiming"));
+            AddTransition(armedAim, crouch, 0.18f, True("Crouching"), False("Dead"));
+
+            AddTransition(crouch, crouchAim, 0.15f, True("Aiming"), False("Dead"));
+            AddTransition(crouch, unarmed, 0.18f, False("Crouching"), Eq("WeaponType", 0), False("Dead"));
+            AddTransition(crouch, armed, 0.18f, False("Crouching"), Eq("WeaponType", 1), False("Dead"));
+            AddTransition(crouch, pistol, 0.18f, False("Crouching"), Eq("WeaponType", 2), False("Dead"));
+
+            AddTransition(crouchAim, crouch, 0.15f, False("Aiming"), False("Dead"));
+            AddTransition(crouchAim, unarmed, 0.18f, False("Crouching"), Eq("WeaponType", 0), False("Dead"));
+            AddTransition(crouchAim, armed, 0.18f, False("Crouching"), Eq("WeaponType", 1), False("Dead"));
+            AddTransition(crouchAim, pistol, 0.18f, False("Crouching"), Eq("WeaponType", 2), False("Dead"));
+
+            AddTransition(unarmed, armed, 0.18f, Eq("WeaponType", 1), False("Crouching"), False("Dead"));
+            AddTransition(unarmed, pistol, 0.18f, Eq("WeaponType", 2), False("Crouching"), False("Dead"));
+            AddTransition(unarmed, crouch, 0.18f, True("Crouching"), False("Dead"));
+
+            AddTransition(pistol, pistolAim, 0.15f, True("Aiming"), False("Crouching"), False("Dead"));
+            AddTransition(pistol, armed, 0.18f, Eq("WeaponType", 1), False("Crouching"), False("Dead"), False("Aiming"));
+            AddTransition(pistol, unarmed, 0.18f, Eq("WeaponType", 0), False("Crouching"), False("Dead"), False("Aiming"));
+            AddTransition(pistol, crouch, 0.18f, True("Crouching"), False("Dead"));
+
+            AddTransition(pistolAim, pistol, 0.15f, False("Aiming"), False("Dead"));
+            AddTransition(pistolAim, armed, 0.18f, Eq("WeaponType", 1), False("Crouching"), False("Dead"), False("Aiming"));
+            AddTransition(pistolAim, unarmed, 0.18f, Eq("WeaponType", 0), False("Crouching"), False("Dead"), False("Aiming"));
+            AddTransition(pistolAim, crouch, 0.18f, True("Crouching"), False("Dead"));
+
+            // ---- Triggers: jump / turn / death -----------------------------------------
+            AddAnyTrigger(sm, jumpUp, "JumpStart", 0.08f, False("Dead"));
+            AddAnyTrigger(sm, jumpDown, "Land", 0.06f, False("Dead"));
+
+            AddAnyTrigger(sm, turnLeft, "TurnLeft", 0.08f, False("Crouching"), False("Dead"));
+            AddAnyTrigger(sm, turnRight, "TurnRight", 0.08f, False("Crouching"), False("Dead"));
+            AddAnyTrigger(sm, crouchTurnLeft, "TurnLeft", 0.08f, True("Crouching"), False("Dead"));
+            AddAnyTrigger(sm, crouchTurnRight, "TurnRight", 0.08f, True("Crouching"), False("Dead"));
+
+            // Death variants: AnyState with Dead + DeathType.
+            for (int i = 0; i < deathStates.Length; i++)
+            {
+                AddAny(sm, deathStates[i], 0.1f, True("Dead"), Eq("DeathType", i));
+            }
+
+            // ---- Jump chain ------------------------------------------------------------
+            AddExit(jumpUp, jumpLoop, 0.7f, 0.06f);
+            AddExitToGround(jumpDown, sm, 0.75f);
+            AddExitToGround(turnLeft, sm, 0.85f);
+            AddExitToGround(turnRight, sm, 0.85f);
+            AddTransition(crouchTurnLeft, crouch, 0.85f, hasExitTime: true, True("Crouching"));
+            AddTransition(crouchTurnRight, crouch, 0.85f, hasExitTime: true, True("Crouching"));
+
+            // ---- Death exits (revive) --------------------------------------------------
+            for (int i = 0; i < deathStates.Length; i++)
+            {
+                AnimatorState d = deathStates[i];
+                AddTransition(d, armed, 0.25f, False("Dead"), Eq("WeaponType", 1), False("Crouching"));
+                AddTransition(d, pistol, 0.25f, False("Dead"), Eq("WeaponType", 2), False("Crouching"));
+                AddTransition(d, unarmed, 0.25f, False("Dead"), Eq("WeaponType", 0), False("Crouching"));
+                AddTransition(d, crouch, 0.25f, False("Dead"), True("Crouching"));
+            }
 
             EditorUtility.SetDirty(controller);
             AssetDatabase.SaveAssets();
 
-            // 5) Point the prefab's Animator at the new controller.
             var prefabRoot = PrefabUtility.LoadPrefabContents(PrefabPath);
             Animator animator = prefabRoot.GetComponentInChildren<Animator>(true);
             if (animator != null)
@@ -167,13 +276,26 @@ namespace PubgClone.EditorTools
             Debug.Log("[Blend] hazir: " + NewCtrlPath + " (klip=" + looping.Count + ")");
         }
 
+        private static bool IsLoop(string name)
+        {
+            return !(name.StartsWith("death") || name.StartsWith("jump up") || name.StartsWith("jump down")
+                     || name.StartsWith("turn ") || name.StartsWith("crouching turn"));
+        }
+
+        private static AnimationClip LoadPistolClip(string name)
+        {
+            string path = PistolDir + "/" + name + ".fbx";
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                if (o is AnimationClip c && !c.name.StartsWith("__")) return c;
+            }
+            return null;
+        }
+
         private static AnimationClip EnsureLoopingClip(string name, AnimationClip original)
         {
-            // Death must hold its final frame; every locomotion clip has to loop. The Animator
-            // reads AnimationClipSettings.loopTime, not wrapMode — without this the blend tree
-            // runs one cycle and freezes on the last frame.
-            bool loop = name != "death from front";
-            string safe = name.Replace(" ", "_");
+            bool loop = IsLoop(name);
+            string safe = name.Replace(" ", "_").Replace("(", "").Replace(")", "");
             string assetPath = ClipDir + "/Anim_" + safe + ".anim";
             var existing = AssetDatabase.LoadAssetAtPath<AnimationClip>(assetPath);
             if (existing != null)
@@ -201,81 +323,99 @@ namespace PubgClone.EditorTools
             AnimationUtility.SetAnimationClipSettings(clip, settings);
         }
 
-        private static BlendTree Build2DTree(AnimatorController controller, string name, string paramX, string paramY,
+        private static BlendTree Blend2D(AnimatorController controller, string name,
             (string State, float X, float Y)[] entries, Dictionary<string, AnimationClip> clips)
         {
             BlendTree tree;
             controller.CreateBlendTreeInController(name, out tree, 0);
             tree.blendType = BlendTreeType.FreeformDirectional2D;
-            tree.blendParameter = paramX;
-            tree.blendParameterY = paramY;
+            tree.blendParameter = "MoveX";
+            tree.blendParameterY = "MoveZ";
             tree.useAutomaticThresholds = false;
 
             var children = new List<ChildMotion>();
             foreach (var e in entries)
             {
                 if (!clips.TryGetValue(e.State, out AnimationClip clip)) continue;
-                children.Add(new ChildMotion
-                {
-                    motion = clip,
-                    position = new Vector2(e.X, e.Y),
-                    threshold = 0f,
-                    timeScale = 1f,
-                });
+                children.Add(new ChildMotion { motion = clip, position = new Vector2(e.X, e.Y), threshold = 0f, timeScale = 1f });
             }
             tree.children = children.ToArray();
             return tree;
         }
 
-        private static BlendTree BuildUnarmedTree(AnimatorController controller, Dictionary<string, AnimationClip> clips)
+        private static BlendTree Blend1D(AnimatorController controller, string name, string param,
+            (string State, float Threshold)[] entries, Dictionary<string, AnimationClip> clips)
         {
             BlendTree tree;
-            controller.CreateBlendTreeInController("Unarmed Locomotion", out tree, 0);
+            controller.CreateBlendTreeInController(name, out tree, 0);
             tree.blendType = BlendTreeType.Simple1D;
-            tree.blendParameter = "Speed";
+            tree.blendParameter = param;
             tree.useAutomaticThresholds = false;
-
             var children = new List<ChildMotion>();
-            foreach (var e in UnarmedPositions)
+            foreach (var e in entries)
             {
                 if (!clips.TryGetValue(e.State, out AnimationClip clip)) continue;
-                children.Add(new ChildMotion
-                {
-                    motion = clip,
-                    threshold = e.Threshold,
-                    timeScale = 1f,
-                });
+                children.Add(new ChildMotion { motion = clip, threshold = e.Threshold, timeScale = 1f });
             }
             tree.children = children.ToArray();
             return tree;
         }
 
-        private static AnimatorState FindState(AnimatorStateMachine sm, BlendTree tree)
+        private static AnimatorState StateOf(AnimatorStateMachine sm, BlendTree tree)
         {
             foreach (var st in sm.states)
-            {
                 if (st.state != null && st.state.motion == tree) return st.state;
-            }
             return null;
         }
 
+        private static AnimatorState Static(AnimatorStateMachine sm, string stateName, Dictionary<string, AnimationClip> clips, string clipName)
+        {
+            AnimatorState st = sm.AddState(stateName);
+            if (clips.TryGetValue(clipName, out AnimationClip c)) st.motion = c;
+            return st;
+        }
+
         private static void AddTransition(AnimatorState from, AnimatorState to, float duration,
-            params (string Param, bool Value)[] conditions)
+            params (string Param, int Mode, int Value)[] conditions)
         {
             if (from == null || to == null) return;
             AnimatorStateTransition tr = from.AddTransition(to);
             tr.hasExitTime = false;
             tr.hasFixedDuration = true;
             tr.duration = duration;
-            tr.exitTime = 0f;
             foreach (var c in conditions)
             {
-                tr.AddCondition(c.Value ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f, c.Param);
+                tr.AddCondition((AnimatorConditionMode)c.Mode, c.Value, c.Param);
             }
         }
 
-        private static void AddAnyState(AnimatorStateMachine sm, AnimatorState to, float duration,
-            bool canSelf, params (string Param, bool Value)[] conditions)
+        private static void AddTransition(AnimatorState from, AnimatorState to, float exitTime,
+            bool hasExitTime, params (string Param, int Mode, int Value)[] conditions)
+        {
+            if (from == null || to == null) return;
+            AnimatorStateTransition tr = from.AddTransition(to);
+            tr.hasExitTime = hasExitTime;
+            tr.hasFixedDuration = true;
+            tr.exitTime = exitTime;
+            tr.duration = 0.12f;
+            foreach (var c in conditions)
+            {
+                tr.AddCondition((AnimatorConditionMode)c.Mode, c.Value, c.Param);
+            }
+        }
+
+        private static void AddExit(AnimatorState from, AnimatorState to, float exitTime, float duration)
+        {
+            if (from == null || to == null) return;
+            AnimatorStateTransition tr = from.AddTransition(to);
+            tr.hasExitTime = true;
+            tr.hasFixedDuration = true;
+            tr.exitTime = exitTime;
+            tr.duration = duration;
+        }
+
+        private static void AddAnyTransition(AnimatorStateMachine sm, AnimatorState to, float duration,
+            params (string Param, int Mode, int Value)[] conditions)
         {
             if (to == null) return;
             AnimatorStateTransition tr = sm.AddAnyStateTransition(to);
@@ -283,11 +423,47 @@ namespace PubgClone.EditorTools
             tr.hasFixedDuration = true;
             tr.duration = duration;
             tr.exitTime = 0f;
-            tr.canTransitionToSelf = canSelf;
+            tr.canTransitionToSelf = false;
             foreach (var c in conditions)
             {
-                tr.AddCondition(c.Value ? AnimatorConditionMode.If : AnimatorConditionMode.IfNot, 0f, c.Param);
+                tr.AddCondition((AnimatorConditionMode)c.Mode, c.Value, c.Param);
             }
         }
+
+        private static void AddAny(AnimatorStateMachine sm, AnimatorState to, float duration,
+            params (string Param, int Mode, int Value)[] conditions)
+        {
+            AddAnyTransition(sm, to, duration, conditions);
+        }
+
+        private static void AddAnyTrigger(AnimatorStateMachine sm, AnimatorState to, string trigger, float duration,
+            params (string Param, int Mode, int Value)[] conditions)
+        {
+            if (to == null) return;
+            var all = new (string Param, int Mode, int Value)[conditions.Length + 1];
+            all[0] = (trigger, (int)AnimatorConditionMode.If, 0);
+            for (int i = 0; i < conditions.Length; i++) all[i + 1] = conditions[i];
+            AddAnyTransition(sm, to, duration, all);
+        }
+
+        private static void AddExitToGround(AnimatorState from, AnimatorStateMachine sm, float exitTime)
+        {
+            if (from == null) return;
+            AddTransition(from, ByName(sm, "Armed Locomotion"), exitTime, true, Eq("WeaponType", 1), False("Crouching"));
+            AddTransition(from, ByName(sm, "Pistol Locomotion"), exitTime, true, Eq("WeaponType", 2), False("Crouching"));
+            AddTransition(from, ByName(sm, "Unarmed Locomotion"), exitTime, true, Eq("WeaponType", 0), False("Crouching"));
+            AddTransition(from, ByName(sm, "Crouch Locomotion"), exitTime, true, True("Crouching"));
+        }
+
+        private static AnimatorState ByName(AnimatorStateMachine sm, string name)
+        {
+            foreach (var st in sm.states)
+                if (st.state != null && st.state.name == name) return st.state;
+            return null;
+        }
+
+        private static (string Param, int Mode, int Value) True(string p) => (p, (int)AnimatorConditionMode.If, 0);
+        private static (string Param, int Mode, int Value) False(string p) => (p, (int)AnimatorConditionMode.IfNot, 0);
+        private static (string Param, int Mode, int Value) Eq(string p, int v) => (p, (int)AnimatorConditionMode.Equals, v);
     }
 }

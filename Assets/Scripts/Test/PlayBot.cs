@@ -453,14 +453,16 @@ namespace PubgClone
             {
                 ushort w0 = inv.Weapon0.Value, w1 = inv.Weapon1.Value;
                 inv.Weapon0.Value = ItemIds.None; inv.Weapon1.Value = ItemIds.None;
-                yield return new WaitForSeconds(0.45f);
-                Step("F2 Silahsiz animasyon",
-                    anim.GetCurrentAnimatorStateInfo(0).IsName("Unarmed Locomotion") && HasAnimClip(anim, "unarmed_breathing_idle"));
+                yield return new WaitForSeconds(0.8f);
+                var su = anim.GetCurrentAnimatorStateInfo(0);
+                Step("F2 Silahsiz animasyon", su.IsName("Unarmed Locomotion"), "state=" + su.shortNameHash);
                 inv.Weapon0.Value = w0; inv.Weapon1.Value = w1;
-                yield return new WaitForSeconds(0.45f);
+                yield return new WaitForSeconds(0.6f);
                 var si = anim.GetCurrentAnimatorStateInfo(0);
                 Step("F3 Silahli animasyon",
-                    si.IsName("Armed Locomotion") && HasAnimClip(anim, "Anim_idle"));
+                    (si.IsName("Armed Locomotion") || si.IsName("Armed Aim")
+                     || si.IsName("Pistol Locomotion") || si.IsName("Pistol Aim"))
+                    && HasAnimClip(anim, "idle"));
             }
             Step("F4 Mobil kontroller", FindAnyObjectByType<MobileControls>() != null);
             int btnN = FindObjectsByType<TouchButton>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length;

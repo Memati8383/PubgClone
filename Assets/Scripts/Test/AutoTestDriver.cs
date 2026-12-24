@@ -993,7 +993,8 @@ namespace PubgClone
             yield return new WaitForSeconds(0.45f);
             var si2 = animator.GetCurrentAnimatorStateInfo(0);
             Check("P3 silahli idle animasyonu",
-                si2.IsName("Armed Locomotion") && HasClip(animator, "idle"),
+                (si2.IsName("Armed Locomotion") || si2.IsName("Pistol Locomotion")
+                 || si2.IsName("Armed Aim") || si2.IsName("Pistol Aim")) && HasClip(animator, "idle"),
                 "state=" + si2.shortNameHash + " clip=" + FirstClip(animator));
 
             // Blend tree must keep advancing: loop settings missing used to freeze on frame 1.
