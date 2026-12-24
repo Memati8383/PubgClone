@@ -13,7 +13,7 @@ namespace PubgClone
         public static readonly Color ModalBg = new Color(0f, 0f, 0f, 0.86f);
         public static readonly Color CardBg = new Color(0f, 0f, 0f, 0.55f);
         public static readonly Color FieldBg = new Color(1f, 1f, 1f, 0.10f);
-        public static readonly Color ButtonBg = new Color(1f, 1f, 1f, 0.10f);
+        public static readonly Color ButtonBg = new Color(1f, 1f, 1f, 0.62f);
         public static readonly Color Accent = new Color(0.95f, 0.62f, 0.15f, 1f);
         public static readonly Color AccentDim = new Color(0.95f, 0.62f, 0.15f, 0.22f);
         public static readonly Color White = Color.white;

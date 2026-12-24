@@ -76,13 +76,13 @@ namespace PubgClone
             // Left cluster: stance and lean, above the stick so the thumb can reach both.
             Vector2 bl = new Vector2(0f, 0f);
             MakeHold(root, "CrouchButton", "COMEL", 3,
-                UIBuild.Place(UIBuild.Node("CrouchButton", root), bl, bl, new Vector2(70f, 320f), btn), UIBuild.ButtonBg, UIBuild.White);
+                UIBuild.Place(UIBuild.Node("CrouchButton", root), bl, bl, new Vector2(70f, 372f), btn), UIBuild.ButtonBg, UIBuild.White);
             MakeTap(root, "ProneButton", "YAT", () => InputHub.Press(8),
-                UIBuild.Place(UIBuild.Node("ProneButton", root), bl, bl, new Vector2(196f, 320f), btn), UIBuild.ButtonBg, UIBuild.White);
+                UIBuild.Place(UIBuild.Node("ProneButton", root), bl, bl, new Vector2(196f, 372f), btn), UIBuild.ButtonBg, UIBuild.White);
             MakeHold(root, "LeanLeftButton", "SOL", 9,
-                UIBuild.Place(UIBuild.Node("LeanLeftButton", root), bl, bl, new Vector2(70f, 446f), btn), UIBuild.ButtonBg, UIBuild.White);
+                UIBuild.Place(UIBuild.Node("LeanLeftButton", root), bl, bl, new Vector2(70f, 498f), btn), UIBuild.ButtonBg, UIBuild.White);
             MakeHold(root, "LeanRightButton", "SAG", 10,
-                UIBuild.Place(UIBuild.Node("LeanRightButton", root), bl, bl, new Vector2(196f, 446f), btn), UIBuild.ButtonBg, UIBuild.White);
+                UIBuild.Place(UIBuild.Node("LeanRightButton", root), bl, bl, new Vector2(196f, 498f), btn), UIBuild.ButtonBg, UIBuild.White);
 
             // Top layer: fire button, then the stick above everything.
             Vector2 fireSize = new Vector2(FireSize, FireSize);
@@ -115,6 +115,7 @@ namespace PubgClone
             hold.Init(action);
             _holds.Add(hold);
             Text t = UIBuild.Label("Label", rt, label, 20, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
+            var sh = t.gameObject.AddComponent<UnityEngine.UI.Shadow>(); sh.effectColor = new Color(0f, 0f, 0f, 0.85f); sh.effectDistance = new Vector2(1.5f, -1.5f);
             UIBuild.Stretch(t.rectTransform, 6f, 4f, 6f, 4f);
         }
 
@@ -126,6 +127,7 @@ namespace PubgClone
             var tap = rt.gameObject.AddComponent<TapButton>();
             tap.Init(onTap);
             Text t = UIBuild.Label("Label", rt, label, 20, fg, TextAnchor.MiddleCenter, FontStyle.Bold);
+            var sh = t.gameObject.AddComponent<UnityEngine.UI.Shadow>(); sh.effectColor = new Color(0f, 0f, 0f, 0.85f); sh.effectDistance = new Vector2(1.5f, -1.5f);
             UIBuild.Stretch(t.rectTransform, 6f, 4f, 6f, 4f);
         }
 

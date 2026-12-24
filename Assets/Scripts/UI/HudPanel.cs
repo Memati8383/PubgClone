@@ -270,7 +270,7 @@ namespace PubgClone
         private void BuildVitals()
         {
             Image block = UIBuild.Img("PlayerBlock", Root, UIBuild.PanelBg);
-            UIBuild.Place(block.rectTransform, Vector2.zero, Vector2.zero, new Vector2(32f, 32f), new Vector2(420f, 210f));
+            UIBuild.Place(block.rectTransform, Vector2.zero, Vector2.zero, new Vector2(300f, 26f), new Vector2(400f, 150f));
             Transform t = block.transform;
             Vector2 tl = new Vector2(0f, 1f);
 
