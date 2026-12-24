@@ -24,8 +24,13 @@ namespace PubgClone
         private bool _dead;
         private int _deathType;
         private Transform _spine;
+        private WeaponController _weapon;
         private float _aimWeight;
         private float _nextFootstepAt;
+        private bool _wasProne;
+        private bool _proneInit;
+        private float _lastHealth = PlayerNet.MaxHealth;
+        private float _hitCooldown;
 
         private void Awake()
         {
@@ -33,6 +38,7 @@ namespace PubgClone
             _motor = GetComponentInParent<PlayerMotor>();
             _net = GetComponentInParent<PlayerNet>();
             _cc = GetComponentInParent<CharacterController>();
+            _weapon = GetComponentInParent<WeaponController>();
             if (_anim != null) _spine = _anim.GetBoneTransform(HumanBodyBones.Spine);
 
             if (_anim != null && _anim.parameters != null)
@@ -52,8 +58,9 @@ namespace PubgClone
             bool airborne = _net != null && _net.Deploy.Value != PlayerFlight.ModeGround;
             ushort weaponId = _net != null && _net.Inventory != null ? _net.Inventory.ActiveWeaponId : ItemIds.None;
             int weaponType = weaponId == ItemIds.None ? 0 : (weaponId == ItemIds.Pistol92 ? 2 : 1);
-            bool crouching = _motor.IsCrouching || _motor.IsProne;
-            bool aiming = _motor.IsAds;
+            bool prone = _motor.IsProne;
+            bool crouching = _motor.IsCrouching && !prone;
+            bool aiming = _motor.IsAds && !prone;
 
             Vector3 velocity = _cc != null ? _cc.velocity : Vector3.zero;
             Vector3 local = transform.InverseTransformDirection(velocity);
@@ -68,13 +75,37 @@ namespace PubgClone
             if (dead && !_dead)
             {
                 _dead = true;
-                _deathType = PickDeathType(crouching);
+                _deathType = PickDeathType(crouching, prone);
             }
             else if (!dead)
             {
                 _dead = false;
             }
             _anim.SetInteger("DeathType", _deathType);
+
+            // ---- Prone enter/leave triggers ------------------------------------------------
+            if (!_proneInit) { _proneInit = true; _wasProne = prone; }
+            if (prone && !_wasProne) _anim.SetTrigger("GoProne");
+            else if (!prone && _wasProne) _anim.SetTrigger("LeaveProne");
+            _wasProne = prone;
+
+            // ---- Hit reactions: health drop with a real attacker ---------------------------
+            float hp = _net != null ? _net.Health.Value : PlayerNet.MaxHealth;
+            if (_net != null && _net.IsAlive && _net.LastAttacker.Value > 0 && hp < _lastHealth - 0.5f && Time.time >= _hitCooldown)
+            {
+                float drop = _lastHealth - hp;
+                _hitCooldown = Time.time + 0.45f;
+                if (prone) _anim.SetTrigger("HitProne");
+                else if (speed > 0.5f) _anim.SetTrigger("HitWalking");
+                else if (drop >= 15f) _anim.SetTrigger("HitHeavy");
+                else if (drop >= 6f) _anim.SetTrigger("HitMedium");
+                else _anim.SetTrigger("HitShort");
+            }
+            _lastHealth = hp;
+
+            _anim.SetBool("Prone", prone);
+            _anim.SetBool("Reloading", _weapon != null && _weapon.IsReloading);
+            _anim.SetBool("Firing", _weapon != null && _weapon.IsFiring);
 
             // ---- Jump triggers: ground -> air starts the jump-up, air -> ground lands ------
             if (!_airInit)
@@ -151,6 +182,12 @@ namespace PubgClone
             _anim.SetIKHintPosition(AvatarIKHint.LeftElbow, elbow);
         }
 
+        /// <summary>Called by PlayerNet on every peer when the grenade leaves the hand.</summary>
+        public void TriggerThrow()
+        {
+            if (_anim != null && _blendParams) _anim.SetTrigger("ThrowGrenade");
+        }
+
         /// <summary>Animation event target on every walk/run/sprint/crouch/pistol clip.</summary>
         public void OnFootstepEvent()
         {
@@ -162,8 +199,9 @@ namespace PubgClone
         }
 
         /// <summary>0 front, 1 right, 2 back, 3 crouching; 4/5 headshot states exist in the graph.</summary>
-        private int PickDeathType(bool crouching)
+        private int PickDeathType(bool crouching, bool prone)
         {
+            if (prone) return 6;
             if (crouching) return 3;
             int attackerId = _net != null ? _net.LastAttacker.Value : -1;
             var director = MatchDirector.Instance;

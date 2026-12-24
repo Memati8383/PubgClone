@@ -15,6 +15,7 @@ namespace PubgClone
 
         private float _cooldown;
         private float _reloadTimer;
+        private float _lastFireTime = -10f;
         private float _spread;
         private GameObject _visual;
         private ushort _visualWeapon;
@@ -24,6 +25,7 @@ namespace PubgClone
 
         public float CurrentSpread => _spread;
         public bool IsReloading => _reloadTimer > 0f;
+        public bool IsFiring => Time.time - _lastFireTime < 0.18f;
         /// <summary>Weapon visual root for other systems (left-hand IK, muzzle-based effects).</summary>
         public Transform VisualTransform => _visual != null ? _visual.transform : null;
 
@@ -245,6 +247,7 @@ namespace PubgClone
             if (ProjectileSystem.Instance == null) return;
 
             _cooldown = 60f / Mathf.Max(1f, def.Rpm);
+            _lastFireTime = Time.time;
 
             Vector3 origin;
             Vector3 dir;

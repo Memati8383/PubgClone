@@ -317,6 +317,8 @@ namespace PubgClone
         public void ThrowGrenadeRpc(Vector3 origin, Vector3 direction)
         {
             GrenadeSim.Spawn(origin, direction, NetId);
+            var anim = GetComponentInChildren<MeshyAnimator>();
+            if (anim != null) anim.TriggerThrow();
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]

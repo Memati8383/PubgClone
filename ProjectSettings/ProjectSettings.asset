@@ -165,7 +165,7 @@ PlayerSettings:
   preloadedAssets:
   - {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   - {fileID: 11400000, guid: 3cae4f5584b90af4392190825ff4b163, type: 2}
-  - {fileID: 11400000, guid: 099db9825b1ff374380704c539b86312, type: 2}
+  - {fileID: 11400000, guid: f00f0cb3a7258824aaef53f2144d44c3, type: 2}
   metroInputSource: 0
   wsaTransparentSwapchain: 0
   xboxOneDisableKinectGpuReservation: 1

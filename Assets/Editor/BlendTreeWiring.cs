@@ -21,6 +21,7 @@ namespace PubgClone.EditorTools
         private const string PrefabPath = "Assets/Prefabs/Art/CharacterCh15.prefab";
         private const string ClipDir = "Assets/Prefabs/Art/BlendClips";
         private const string PistolDir = "Assets/Art/Characters/anim_pistol_pack";
+        private const string ActionClipDir = "Assets/Prefabs/Art/ActionClips";
 
         private static readonly (string State, float X, float Y)[] ArmedPositions =
         {
@@ -156,6 +157,17 @@ namespace PubgClone.EditorTools
             controller.AddParameter("Land", AnimatorControllerParameterType.Trigger);
             controller.AddParameter("TurnLeft", AnimatorControllerParameterType.Trigger);
             controller.AddParameter("TurnRight", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("Prone", AnimatorControllerParameterType.Bool);
+            controller.AddParameter("Reloading", AnimatorControllerParameterType.Bool);
+            controller.AddParameter("Firing", AnimatorControllerParameterType.Bool);
+            controller.AddParameter("GoProne", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("LeaveProne", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("ThrowGrenade", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("HitShort", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("HitMedium", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("HitHeavy", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("HitWalking", AnimatorControllerParameterType.Trigger);
+            controller.AddParameter("HitProne", AnimatorControllerParameterType.Trigger);
 
             var layer0 = controller.layers[0];
             layer0.name = "Locomotion";
@@ -190,10 +202,27 @@ namespace PubgClone.EditorTools
             AnimatorState deathFrontHead = Static(sm, "Death Front Headshot", looping, "death from front headshot");
             AnimatorState deathBackHead = Static(sm, "Death Back Headshot", looping, "death from back headshot");
 
+            // Downloaded Mixamo action set, already lifted to humanoid .anim clips.
+            var actions = LoadActionClips();
+            AnimatorState crouchToProne = StaticClip(sm, "Crouch To Prone", actions, "crouch to prone");
+            AnimatorState proneIdle = StaticClip(sm, "Prone Idle", actions, "prone idle");
+            AnimatorState proneToCrouch = StaticClip(sm, "Prone To Crouch", actions, "prone to crouch");
+            AnimatorState proneReload = StaticClip(sm, "Prone Reload", actions, "prone reloading");
+            AnimatorState proneFire = StaticClip(sm, "Prone Fire", actions, "prone firing");
+            AnimatorState proneDeath = StaticClip(sm, "Death Prone", actions, "prone death");
+            AnimatorState proneTurnLeft = StaticClip(sm, "Prone Turn Left", actions, "prone left turn");
+            AnimatorState proneTurnRight = StaticClip(sm, "Prone Turn Right", actions, "prone right turn");
+            AnimatorState throwState = StaticClip(sm, "Throw Grenade", actions, "throw grenade");
+            AnimatorState hitShort = StaticClip(sm, "Hit Short", actions, "hit short");
+            AnimatorState hitMedium = StaticClip(sm, "Hit Medium", actions, "hit medium");
+            AnimatorState hitHeavy = StaticClip(sm, "Hit Heavy", actions, "hit heavy");
+            AnimatorState hitWalking = StaticClip(sm, "Hit Walking", actions, "hit walking");
+            AnimatorState hitProne = StaticClip(sm, "Hit Prone", actions, "hit prone");
+
             if (armed != null) sm.defaultState = armed;
 
             AnimatorState[] ground = { armed, armedAim, crouch, crouchAim, unarmed, pistol, pistolAim };
-            AnimatorState[] deathStates = { deathFront, deathRight, deathBack, deathCrouch, deathFrontHead, deathBackHead };
+            AnimatorState[] deathStates = { deathFront, deathRight, deathBack, deathCrouch, deathFrontHead, deathBackHead, proneDeath };
 
             // ---- Locomotion graph ------------------------------------------------------
             AddTransition(armed, unarmed, 0.18f, Eq("WeaponType", 0), False("Crouching"), False("Dead"), False("Aiming"));
@@ -234,10 +263,43 @@ namespace PubgClone.EditorTools
             AddAnyTrigger(sm, jumpUp, "JumpStart", 0.08f, False("Dead"));
             AddAnyTrigger(sm, jumpDown, "Land", 0.06f, False("Dead"));
 
-            AddAnyTrigger(sm, turnLeft, "TurnLeft", 0.08f, False("Crouching"), False("Dead"));
-            AddAnyTrigger(sm, turnRight, "TurnRight", 0.08f, False("Crouching"), False("Dead"));
-            AddAnyTrigger(sm, crouchTurnLeft, "TurnLeft", 0.08f, True("Crouching"), False("Dead"));
-            AddAnyTrigger(sm, crouchTurnRight, "TurnRight", 0.08f, True("Crouching"), False("Dead"));
+            AddAnyTrigger(sm, turnLeft, "TurnLeft", 0.08f, False("Crouching"), False("Prone"), False("Dead"));
+            AddAnyTrigger(sm, turnRight, "TurnRight", 0.08f, False("Crouching"), False("Prone"), False("Dead"));
+            AddAnyTrigger(sm, crouchTurnLeft, "TurnLeft", 0.08f, True("Crouching"), False("Prone"), False("Dead"));
+            AddAnyTrigger(sm, crouchTurnRight, "TurnRight", 0.08f, True("Crouching"), False("Prone"), False("Dead"));
+            AddAnyTrigger(sm, proneTurnLeft, "TurnLeft", 0.08f, True("Prone"), False("Dead"));
+            AddAnyTrigger(sm, proneTurnRight, "TurnRight", 0.08f, True("Prone"), False("Dead"));
+
+            // ---- Downloaded actions: prone chain, throw, hit reactions --------------------
+            AddAnyTrigger(sm, crouchToProne, "GoProne", 0.08f, False("Dead"));
+            AddAnyTrigger(sm, proneToCrouch, "LeaveProne", 0.08f, False("Dead"));
+            AddAnyTrigger(sm, throwState, "ThrowGrenade", 0.08f, False("Dead"));
+            AddAnyTrigger(sm, hitShort, "HitShort", 0.05f, False("Dead"));
+            AddAnyTrigger(sm, hitMedium, "HitMedium", 0.05f, False("Dead"));
+            AddAnyTrigger(sm, hitHeavy, "HitHeavy", 0.05f, False("Dead"));
+            AddAnyTrigger(sm, hitWalking, "HitWalking", 0.05f, False("Dead"));
+            AddAnyTrigger(sm, hitProne, "HitProne", 0.05f, True("Prone"), False("Dead"));
+
+            AddExit(crouchToProne, proneIdle, 0.80f, 0.12f);
+            AddExitToGround(proneToCrouch, sm, 0.80f);
+            AddTransition(proneIdle, proneReload, 0.15f, True("Reloading"));
+            AddTransition(proneReload, proneIdle, 0.15f, False("Reloading"));
+            AddTransition(proneIdle, proneFire, 0.12f, True("Firing"));
+            AddTransition(proneFire, proneIdle, 0.12f, False("Firing"));
+            AddExit(proneTurnLeft, proneIdle, 0.85f, 0.12f);
+            AddExit(proneTurnRight, proneIdle, 0.85f, 0.12f);
+            AddExitToGroundOrProne(throwState, sm, proneIdle, 0.85f);
+            AddExitToGroundOrProne(hitShort, sm, proneIdle, 0.75f);
+            AddExitToGroundOrProne(hitMedium, sm, proneIdle, 0.80f);
+            AddExitToGroundOrProne(hitHeavy, sm, proneIdle, 0.80f);
+            AddExitToGroundOrProne(hitWalking, sm, proneIdle, 0.80f);
+            AddExit(hitProne, proneIdle, 0.80f, 0.12f);
+
+            // Prone idle falls back to the ground set if the prone flag drops without a trigger.
+            AddTransition(proneIdle, armed, 0.15f, False("Prone"), Eq("WeaponType", 1), False("Crouching"));
+            AddTransition(proneIdle, pistol, 0.15f, False("Prone"), Eq("WeaponType", 2), False("Crouching"));
+            AddTransition(proneIdle, unarmed, 0.15f, False("Prone"), Eq("WeaponType", 0), False("Crouching"));
+            AddTransition(proneIdle, crouch, 0.15f, False("Prone"), True("Crouching"));
 
             // Death variants: AnyState with Dead + DeathType.
             for (int i = 0; i < deathStates.Length; i++)
@@ -261,6 +323,7 @@ namespace PubgClone.EditorTools
                 AddTransition(d, pistol, 0.25f, False("Dead"), Eq("WeaponType", 2), False("Crouching"));
                 AddTransition(d, unarmed, 0.25f, False("Dead"), Eq("WeaponType", 0), False("Crouching"));
                 AddTransition(d, crouch, 0.25f, False("Dead"), True("Crouching"));
+                AddTransition(d, proneIdle, 0.25f, False("Dead"), True("Prone"));
             }
 
             EditorUtility.SetDirty(controller);
@@ -279,6 +342,40 @@ namespace PubgClone.EditorTools
             AssetDatabase.Refresh();
 
             Debug.Log("[Blend] hazir: " + NewCtrlPath + " (klip=" + looping.Count + ")");
+        }
+
+        private static Dictionary<string, AnimationClip> LoadActionClips()
+        {
+            var map = new Dictionary<string, AnimationClip>();
+            string[] slugs =
+            {
+                "throw grenade", "hit short", "hit medium", "hit heavy", "hit walking", "hit prone",
+                "prone idle", "crouch to prone", "prone to crouch", "prone reloading", "prone firing",
+                "prone death", "prone left turn", "prone right turn",
+            };
+            foreach (string slug in slugs)
+            {
+                string path = ActionClipDir + "/Anim_" + slug.Replace(" ", "_") + ".anim";
+                var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(path);
+                if (clip != null) map[slug] = clip;
+                else Debug.LogWarning("[Blend] aksiyon klip yok: " + path);
+            }
+            return map;
+        }
+
+        private static AnimatorState StaticClip(AnimatorStateMachine sm, string stateName,
+            Dictionary<string, AnimationClip> clips, string slug)
+        {
+            AnimatorState st = sm.AddState(stateName);
+            if (clips.TryGetValue(slug, out AnimationClip c)) st.motion = c;
+            return st;
+        }
+
+        private static void AddExitToGroundOrProne(AnimatorState from, AnimatorStateMachine sm, AnimatorState proneIdle, float exitTime)
+        {
+            AddExitToGround(from, sm, exitTime);
+            if (proneIdle != null)
+                AddTransition(from, proneIdle, exitTime, true, True("Prone"));
         }
 
         private static bool IsLoop(string name)
