@@ -3,6 +3,7 @@ using UnityEngine;
 namespace PubgClone
 {
     /// <summary>Finds the closest crate in reach for the local player and takes it on Interact.</summary>
+    [DefaultExecutionOrder(-60)]   // lowest interact priority: crate after revive, vehicle, airdrop
     public class PlayerInteractor : MonoBehaviour
     {
         public const float Reach = 2.4f;
@@ -23,7 +24,7 @@ namespace PubgClone
             _nearest = FindNearest();
             HudSignals.SetPrompt(_nearest != null ? "E / F: " + _nearest.Label : null);
 
-            if (_nearest != null && InputHub.InteractPressed)
+            if (_nearest != null && InputHub.ConsumeInteract())
             {
                 TryTake(_nearest);
             }
@@ -37,7 +38,7 @@ namespace PubgClone
             {
                 _inv.RequestPickup(target.LootId, target.ItemId, target.Amount);
             }
-            // The object is destroyed by the server's LootTakenClientRpc once the pickup is accepted;
+            // The object is destroyed by the server's LootTakenEverywhereRpc once the pickup is accepted;
             // destroying it here would lose the crate locally if the inventory is full.
             if (_nearest == target) _nearest = null;
             HudSignals.SetPrompt(null);

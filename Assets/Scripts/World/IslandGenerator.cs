@@ -116,6 +116,30 @@ namespace PubgClone
             IslandDressing.Build(_root, seed, Pois, SampleHeight);
             VehicleUaz.SpawnAll(_root, Pois, SampleHeight);
             CreateOcean();
+            CreateStagingIsland();
+        }
+
+        public readonly List<Vector3> StagingPoints = new List<Vector3>();
+
+        /// <summary>Small waiting island off the main map: the pre-match lobby happens here.</summary>
+        private void CreateStagingIsland()
+        {
+            StagingPoints.Clear();
+            Vector3 center = new Vector3(0f, 3.2f, -430f);
+            var isl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            isl.name = "StagingIsland";
+            isl.transform.SetParent(_root, false);
+            isl.transform.position = center;
+            isl.transform.localScale = new Vector3(46f, 1f, 46f);
+            isl.layer = GameInfo.LayerWorld;
+            var r = isl.GetComponent<Renderer>();
+            if (r != null) r.sharedMaterial = MaterialCache.Get(new Color(0.26f, 0.36f, 0.20f));
+
+            for (int i = 0; i < 20; i++)
+            {
+                float a = i * Mathf.PI * 2f / 20f;
+                StagingPoints.Add(new Vector3(Mathf.Cos(a) * 9f, 4.25f, center.z + Mathf.Sin(a) * 9f));
+            }
         }
 
         /// <summary>Sea around the island: everything past the map edge is water.</summary>

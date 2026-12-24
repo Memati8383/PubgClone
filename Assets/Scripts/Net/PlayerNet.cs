@@ -43,6 +43,20 @@ namespace PubgClone
         private float _lastDamageTime;
         private bool _effectsBound;
         private ushort _lastDamageWeaponId;
+        private float _healLeft;
+        private float _healRate;
+
+        /// <summary>Server: a heal can start when alive, not downed, not already healing and not full.</summary>
+        public bool CanHealServer => IsServer && IsAlive && !Down.Value && _healLeft <= 0f && Health.Value < MaxHealth;
+
+        /// <summary>Server: spread amount over the item's HealSeconds instead of a flat instant bump.</summary>
+        public void StartHealServer(float amount, float seconds)
+        {
+            if (!IsServer || !CanHealServer) return;
+            float dur = Mathf.Max(0.01f, seconds);
+            _healLeft = dur;
+            _healRate = amount / dur;
+        }
 
         private void Awake()
         {
@@ -126,6 +140,16 @@ namespace PubgClone
             }
 
             if (!IsServer) return;
+            if (_healLeft > 0f)
+            {
+                if (Down.Value || !IsAlive) _healLeft = 0f;
+                else
+                {
+                    float step = Mathf.Min(_healLeft, Time.deltaTime);
+                    _healLeft -= step;
+                    Health.Value = Mathf.Min(MaxHealth, Health.Value + _healRate * step);
+                }
+            }
             if (Down.Value && Health.Value > 0f)
             {
                 float bleed = Health.Value - DownBleedPerSecond * Time.deltaTime;
@@ -148,8 +172,30 @@ namespace PubgClone
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void TakeDamageServerRpc(float amount, HitZone zone, int instigatorId, Vector3 point, Vector3 direction, ushort weaponId)
+        private void TakeDamageServerRpc(float amount, HitZone zone, int instigatorId, Vector3 point, Vector3 direction, ushort weaponId, RpcParams rpcParams = default)
         {
+            if (!IsServer) return;
+
+            // A client may only report damage caused by the body it owns holding a weapon it owns.
+            // Zone ticks and bot shots go through ApplyDamageServer directly on the server, never here.
+            if (instigatorId <= 0) return;
+            var director = MatchDirector.Instance;
+            var shooter = director != null ? director.Find(instigatorId) : null;
+            if (shooter == null || shooter.IsBot.Value) return;
+            if (shooter.OwnerClientId != rpcParams.Receive.SenderClientId) return;
+
+            // No friendly fire: a teammate is not a legal target in Duo/Squad.
+            if (shooter != this && !shooter.IsEnemy(this)) return;
+
+            if (shooter.IsAlive && shooter.Inventory != null)
+            {
+                bool ownsWeapon = weaponId == ItemIds.None
+                    || weaponId == ItemIds.Grenade
+                    || weaponId == shooter.Inventory.Weapon0.Value
+                    || weaponId == shooter.Inventory.Weapon1.Value;
+                if (!ownsWeapon) return;
+            }
+
             ApplyDamageServer(new DamageInfo(amount, instigatorId, zone, point, direction, weaponId));
         }
 
@@ -165,7 +211,11 @@ namespace PubgClone
 
             // Server-side sanity: a hit may never exceed a weapon's real damage envelope.
             float cap = 55f;
-            if (info.WeaponId != 0)
+            if (info.WeaponId == ItemIds.Grenade)
+            {
+                cap = GrenadeSim.MaxDamageServer;   // frag peak sits at 120, not at the fallback cap
+            }
+            else if (info.WeaponId != 0)
             {
                 var wdef = Items.Get(info.WeaponId);
                 if (wdef != null && wdef.Kind == ItemKind.Weapon) cap = wdef.Damage * (info.Zone == HitZone.Head ? 2.6f : 1.4f);

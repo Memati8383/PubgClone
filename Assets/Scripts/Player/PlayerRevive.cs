@@ -7,6 +7,7 @@ namespace PubgClone
     /// The server call itself lives on PlayerNet (ReviveServerRpc), so this component only
     /// picks the target and drives the prompt.
     /// </summary>
+    [DefaultExecutionOrder(-80)]   // revive outranks vehicle and crate on the same Interact press
     public class PlayerRevive : MonoBehaviour
     {
         public const float Range = 2.5f;
@@ -25,7 +26,7 @@ namespace PubgClone
             _target = ResolveTarget();
             if (_target == null) return;
 
-            if (InputHub.InteractPressed)
+            if (InputHub.ConsumeInteract())
             {
                 _target.ReviveServerRpc();
                 GameAudio.Ensure();

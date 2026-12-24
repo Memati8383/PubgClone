@@ -14,6 +14,8 @@ namespace PubgClone
         private const float Gravity = -18f;
         private const float BlastRadius = 6f;
         private const float MaxDamage = 120f;
+        /// <summary>Peak frag damage; PlayerNet's sanity cap reads this so the server agrees with the sim.</summary>
+        public const float MaxDamageServer = 120f;
         private const float MinDamage = 10f;
         private const float BodyRadius = 0.06f;
 

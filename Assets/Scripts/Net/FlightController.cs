@@ -83,7 +83,7 @@ namespace PubgClone
             float lateral = ((float)rng.NextDouble() - 0.5f) * 320f;
             Vector3 center = side * lateral;
 
-            const float half = 680f;   // past the map edge on both ends
+            float half = GameInfo.MapSizeMeters * 0.5f + 200f;   // a short stretch behind the map on both ends
             Vector3 a = center - dir * half;
             Vector3 b = center + dir * half;
             a.y = PlaneAltitude;

@@ -366,7 +366,7 @@ namespace PubgClone
             _armorText = UIBuild.Label("Armor", t, "KASK -   YELEK -", 22, UIBuild.Dim, TextAnchor.MiddleLeft);
             UIBuild.Place(_armorText.rectTransform, tl, tl, new Vector2(16f, -54f), new Vector2(388f, 30f));
 
-            _weaponText = UIBuild.Label("Weapon", t, "SILAH YOK", 30, UIBuild.White, TextAnchor.MiddleLeft, FontStyle.Bold);
+            _weaponText = UIBuild.Label("Weapon", t, "SİLAH YOK", 30, UIBuild.White, TextAnchor.MiddleLeft, FontStyle.Bold);
             UIBuild.Place(_weaponText.rectTransform, tl, tl, new Vector2(16f, -92f), new Vector2(388f, 40f));
 
             _ammoText = UIBuild.Label("Ammo", t, "-", 26, UIBuild.Accent, TextAnchor.MiddleLeft, FontStyle.Bold);
@@ -545,6 +545,17 @@ namespace PubgClone
 
             _aliveText.text = "KALAN  " + d.AliveCount.Value;
 
+            if (d.LobbyPhase.Value)
+            {
+                int humans = d.LobbyHumans.Value;
+                float left = d.LobbyCountdown.Value;
+                string wait = "OYUNCULAR BEKLENİYOR  " + humans + "/" + GameInfo.MaxPlayers;
+                if (left > 0.01f) wait += "   •   UÇAĞA " + Mathf.CeilToInt(left) + " sn";
+                _zoneText.text = wait;
+                _zoneText.color = UIBuild.Accent;
+                _aliveText.text = "KALAN  " + d.Players.Count;
+                return;
+            }
             ZoneController zp = ZoneController.Instance;
             if (zp != null && zp.IsSpawned)
             {
@@ -580,7 +591,7 @@ namespace PubgClone
                 ItemDef def = weaponId != ItemIds.None ? Items.Get(weaponId) : null;
                 if (def == null)
                 {
-                    _weaponText.text = "SILAH YOK";
+                    _weaponText.text = "SİLAH YOK";
                     _ammoText.text = "-";
                 }
                 else
@@ -727,7 +738,7 @@ namespace PubgClone
             _hpFill.rectTransform.offsetMax = Vector2.zero;
             _hpText.text = "0";
             _armorText.text = "KASK -   YELEK -";
-            _weaponText.text = "SILAH YOK";
+            _weaponText.text = "SİLAH YOK";
             _ammoText.text = "-";
             _medsText.text = "BANDAJ 0   ILK YARDIM 0";
             _slotText[0].text = "1  -";

@@ -8,7 +8,8 @@ namespace PubgClone
     /// Match life cycle: world build, loot roll, player and bot spawn, death bookkeeping and the
     /// final result. Server owns everything; clients read NetworkVariables and react.
     /// </summary>
-    public class MatchDirector : NetworkBehaviour
+    [DefaultExecutionOrder(-90)]   // airdrop crate opens before revive, vehicle and loot on one Interact press
+    public partial class MatchDirector : NetworkBehaviour
     {
         public static MatchDirector Instance { get; private set; }
 
@@ -21,6 +22,9 @@ namespace PubgClone
         public NetworkVariable<float> MatchSeconds = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<Vector3> AirdropPos = new NetworkVariable<Vector3>(Vector3.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<bool> AirdropActive = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<bool> LobbyPhase = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<float> LobbyCountdown = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        public NetworkVariable<int> LobbyHumans = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         public readonly List<PlayerNet> Players = new List<PlayerNet>();
         public PlayerNet LocalPlayer { get; private set; }
@@ -45,6 +49,9 @@ namespace PubgClone
         private const float AirdropInteractRange = 3f;
         private static readonly ushort[] AirdropItems = { ItemIds.Bolt98, ItemIds.Helmet3, ItemIds.Vest3 };
 
+        private int _matchSeed;
+        private float _matchSecondsLocal;
+        private float _matchSecondsPushAt;
         private float _airdropTimer;
         private bool _airdropTaken;
         private bool _airdropFalling;
@@ -57,8 +64,21 @@ namespace PubgClone
         {
             if (IsServer)
             {
-                if (MatchLive.Value) MatchSeconds.Value += Time.deltaTime;
-                TickAirdropServer();
+                if (LobbyPhase.Value) TickLobbyServer();
+                else
+                {
+                    if (MatchLive.Value)
+                    {
+                        // Quantised write: the timer only needs 4 Hz on the wire, the HUD reads it to the second.
+                        _matchSecondsLocal += Time.deltaTime;
+                        if (_matchSecondsLocal >= _matchSecondsPushAt + 0.25f)
+                        {
+                            _matchSecondsPushAt = _matchSecondsLocal;
+                            MatchSeconds.Value = _matchSecondsLocal;
+                        }
+                    }
+                    TickAirdropServer();
+                }
             }
             else if (MatchLive.Value && (!_clientWorldBuilt || _clientWorldSeed != SeedValue.Value))
             {
@@ -80,8 +100,18 @@ namespace PubgClone
             base.OnDestroy();
         }
 
+        private void OnLobbyPhaseChanged(bool previous, bool now)
+        {
+            if (previous && !now)
+            {
+                Vector3 staging = new Vector3(0f, 4f, -430f);
+                CinematicIntro.Play(staging);
+            }
+        }
+
         public override void OnNetworkSpawn()
         {
+            LobbyPhase.OnValueChanged += OnLobbyPhaseChanged;
             if (!IsServer)
             {
                 // Clients build the same island from the same seed; without this the client
@@ -95,6 +125,8 @@ namespace PubgClone
             MatchOver.Value = false;
             MatchLive.Value = false;
             MatchSeconds.Value = 0f;
+            _matchSecondsLocal = 0f;
+            _matchSecondsPushAt = 0f;
             AliveCount.Value = 0;
             Players.Clear();
             _byId.Clear();
@@ -175,6 +207,7 @@ namespace PubgClone
 
         public override void OnNetworkDespawn()
         {
+            LobbyPhase.OnValueChanged -= OnLobbyPhaseChanged;
             MatchLive.OnValueChanged -= OnMatchLiveChangedClient;
             CancelInvoke(nameof(StartMatchFromBootstrap));
             Players.Clear();
@@ -254,7 +287,11 @@ namespace PubgClone
             SeedValue.Value = seed;
             MatchOver.Value = false;
             MatchSeconds.Value = 0f;
+            _matchSecondsLocal = 0f;
+            _matchSecondsPushAt = 0f;
             _airdropTimer = AirdropFirstDelay;
+            if (ZoneController.Instance != null) ZoneController.Instance.ResetForMatchServer();
+            ResetVehicleServer();
             ClearAirdropServer();
             LootSpawner.ClearTaken();
 
@@ -270,10 +307,43 @@ namespace PubgClone
             }
             LootSpawner.Instance.SpawnAll(seed, island.LootSpots);
 
-            if (FlightController.Instance != null) FlightController.Instance.BeginServer(seed);
+            _matchSeed = seed;
+            LobbyPhase.Value = true;
+            LobbyCountdown.Value = 30f;
+            LobbyHumans.Value = 0;
 
             MatchLive.Value = true;
             AliveCount.Value = CountAlive();
+        }
+
+        private void TickLobbyServer()
+        {
+            int connected = NetworkManager != null ? NetworkManager.ConnectedClientsIds.Count : 1;
+            int humans = 0;
+            for (int i = 0; i < Players.Count; i++)
+                if (Players[i] != null && !Players[i].IsBot.Value) humans++;
+            LobbyHumans.Value = connected;
+
+            bool allHere = humans >= connected;
+            if (!allHere)
+            {
+                LobbyCountdown.Value = 30f;    // still waiting for players
+                return;
+            }
+
+            LobbyCountdown.Value = Mathf.Max(0f, LobbyCountdown.Value - Time.deltaTime);
+            if (LobbyCountdown.Value <= 0f) EndLobbyServer();
+        }
+
+        private void EndLobbyServer()
+        {
+            if (!IsServer || !LobbyPhase.Value) return;
+            for (int i = 0; i < Players.Count; i++)
+            {
+                if (Players[i] != null) Players[i].Deploy.Value = PlayerFlight.ModePlane;
+            }
+            if (FlightController.Instance != null) FlightController.Instance.BeginServer(_matchSeed);
+            LobbyPhase.Value = false;
         }
 
         /// <summary>Spawns a human player object for a client that just joined.</summary>
@@ -290,6 +360,7 @@ namespace PubgClone
             pnet.Nameplate.Value = humanName;
             var no = go.GetComponent<NetworkObject>();
             no.SpawnAsPlayerObject(clientId, true);
+            if (LobbyPhase.Value) pnet.Deploy.Value = PlayerFlight.ModeGround;
             return pnet;
         }
 
@@ -309,6 +380,7 @@ namespace PubgClone
                 pnet.TeamId.Value = teamSize > 1 ? 100 + (i / teamSize) * teamSize + 1 : 0;
                 pnet.Nameplate.Value = BotNames[i % BotNames.Length];
                 no.Spawn(true);
+                if (LobbyPhase.Value) pnet.Deploy.Value = PlayerFlight.ModeGround;
                 var brain = go.GetComponent<BotBrain>();
                 if (brain != null) brain.InitServer(pnet);
                 RegisterPlayer(pnet);
@@ -320,6 +392,13 @@ namespace PubgClone
         /// <summary>Where a body starts: in the plane while the flight is live, on a spawn point otherwise.</summary>
         private Vector3 NextSpawnPoint()
         {
+            if (LobbyPhase.Value && IslandGenerator.Instance != null && IslandGenerator.Instance.StagingPoints.Count > 0)
+            {
+                var sp = IslandGenerator.Instance.StagingPoints;
+                Vector3 p0 = sp[_spawnCursor % sp.Count];
+                _spawnCursor++;
+                return p0;
+            }
             var flight = FlightController.Instance;
             if (flight != null && flight.Active.Value)
             {
@@ -482,6 +561,23 @@ namespace PubgClone
             OpenAirdropServer(FindPlayerByOwner(rpcParams.Receive.SenderClientId));
         }
 
+        /// <summary>Server-broadcast crate (death drop, swapped weapon). Every peer spawns the same id.</summary>
+        [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
+        public void DropLootEverywhereRpc(uint lootId, ushort itemId, int amount, Vector3 position)
+        {
+            if (!IsServer) return;   // clients never author world loot
+            LootSpawner.SpawnSynced(lootId, itemId, amount, position);
+        }
+
+        /// <summary>One loot id removed on every peer once the server accepts a pickup.</summary>
+        [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
+        public void LootTakenEverywhereRpc(uint lootId)
+        {
+            if (!IsServer) return;
+            LootSpawner.MarkTaken(lootId);
+            LootSpawner.RemoveLocal(lootId);
+        }
+
         [ClientRpc]
         private void AirdropSpawnClientRpc(Vector3 pos)
         {
@@ -512,8 +608,8 @@ namespace PubgClone
 
             PlayerNet lp = LocalPlayer;
             if (lp == null || !lp.IsAlive || lp.IsBot.Value) return;
-            if (!InputHub.InteractPressed) return;
             if ((lp.transform.position - AirdropPos.Value).sqrMagnitude > AirdropInteractRange * AirdropInteractRange) return;
+            if (!InputHub.ConsumeInteract()) return;
 
             if (IsServer) OpenAirdropServer(lp);
             else RequestAirdropOpenServerRpc();

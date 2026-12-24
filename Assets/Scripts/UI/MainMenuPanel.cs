@@ -81,7 +81,7 @@ namespace PubgClone
             clone.horizontalOverflow = HorizontalWrapMode.Overflow;
             UIBuild.Place(clone.rectTransform, tl, tl, new Vector2(Margin, -198f), new Vector2(300f, 34f));
 
-            Text tag = UIBuild.Label("LogoTags", Root, "BATTLE ROYALE · 20 OYUNCU · 1 KM ADA", 15, UIBuild.Muted,
+            Text tag = UIBuild.Label("LogoTags", Root, "BATTLE ROYALE · 20 OYUNCU · 600 M ADA", 15, UIBuild.Muted,
                 TextAnchor.MiddleLeft);
             tag.horizontalOverflow = HorizontalWrapMode.Overflow;
             UIBuild.Place(tag.rectTransform, tl, tl, new Vector2(Margin, -234f), new Vector2(620f, 20f));
@@ -108,7 +108,7 @@ namespace PubgClone
             UIBuild.Place(title.rectTransform, top, top, new Vector2(0f, -38f), new Vector2(380f, 58f));
 
             Color info = new Color(1f, 1f, 1f, 0.88f);
-            Text line1 = UIBuild.Label("HeroLine1", h, "20 OYUNCU  ·  1 KM ADA", 17, info, TextAnchor.MiddleCenter);
+            Text line1 = UIBuild.Label("HeroLine1", h, "20 OYUNCU  ·  600 M ADA", 17, info, TextAnchor.MiddleCenter);
             line1.horizontalOverflow = HorizontalWrapMode.Overflow;
             UIBuild.Place(line1.rectTransform, top, top, new Vector2(0f, -110f), new Vector2(380f, 22f));
 
@@ -507,13 +507,18 @@ namespace PubgClone
             PlayBot.Launch();
         }
 
-        private void OnFindMatchClicked()
+        private async void OnFindMatchClicked()
         {
             NetBootstrap nb = NetBootstrap.Instance;
             if (nb == null) { SetStatus("Ağ yok."); return; }
             if (nb.Busy) return;
             SyncName();
-            nb.HostOffline(Modes[_modeIndex]);
+            // Find Match opens a real online room (Relay + Lobby); the offline button below is local only.
+            bool ok = await nb.HostRelayAsync(Modes[_modeIndex], GameInfo.MaxPlayers);
+            if (!ok || Root == null) return;
+            MatchDirector d = MatchDirector.Instance;
+            bool live = d != null && d.MatchLive.Value;
+            if (!live) _ui.Show(GameUI.Screen.Lobby);
         }
 
         private void OnLocalClicked()

@@ -32,7 +32,7 @@ namespace PubgClone
             UIBuild.Stretch(Root);
 
             UIBuild.Backdrop(Root, true);
-            UIBuild.PanelHeader(Root, "SONUC");
+            UIBuild.PanelHeader(Root, "SONUÇ");
             BuildHeader();
             BuildStatsGrid();
             BuildMenuButton();
@@ -49,7 +49,7 @@ namespace PubgClone
             _placementText.horizontalOverflow = HorizontalWrapMode.Overflow;
             UIBuild.Place(_placementText.rectTransform, top, top, new Vector2(0f, -84f), new Vector2(700f, 132f));
 
-            _subText = UIBuild.Label("Sub", Root, "MAC BITTI", 34, UIBuild.Accent,
+            _subText = UIBuild.Label("Sub", Root, "MAÇ BİTTİ", 34, UIBuild.Accent,
                 TextAnchor.MiddleCenter, FontStyle.Bold);
             _subText.horizontalOverflow = HorizontalWrapMode.Overflow;
             UIBuild.Place(_subText.rectTransform, top, top, new Vector2(0f, -222f), new Vector2(700f, 52f));
@@ -63,7 +63,7 @@ namespace PubgClone
             Vector2 tl = new Vector2(0f, 1f);
 
             _killValue = MakeStatCard(grid, "CardKill", "KILL", tl, new Vector2(0f, 0f), new Vector2(272f, 128f));
-            _timeValue = MakeStatCard(grid, "CardTime", "SURE", tl, new Vector2(288f, 0f), new Vector2(272f, 128f));
+            _timeValue = MakeStatCard(grid, "CardTime", "SÜRE", tl, new Vector2(288f, 0f), new Vector2(272f, 128f));
             _aliveValue = MakeStatCard(grid, "CardAlive", "KALAN", tl, new Vector2(0f, -144f), new Vector2(272f, 128f));
             _totalValue = MakeStatCard(grid, "CardTotal", "TOPLAM", tl, new Vector2(288f, -144f), new Vector2(272f, 128f));
         }
@@ -117,6 +117,8 @@ namespace PubgClone
             if (_saved) return;
             MatchDirector d = MatchDirector.Instance;
             if (d == null || !d.IsSpawned) return;
+            // A match abandoned before it ends (back to menu, host shut down) is not a played game.
+            if (!d.MatchOver.Value) { _saved = true; return; }
 
             PlayerNet lp = d.LocalPlayer;
             bool alive = lp != null && lp.IsAlive;
@@ -141,7 +143,7 @@ namespace PubgClone
             if (d == null || !d.IsSpawned)
             {
                 if (_placementText != null) _placementText.text = HashTag + "- / " + GameInfo.MaxPlayers;
-                if (_subText != null) _subText.text = "MAC BITTI";
+                if (_subText != null) _subText.text = "MAÇ BİTTİ";
                 SetValues("0", "00:00", "0", "0");
                 return;
             }
@@ -170,7 +172,7 @@ namespace PubgClone
             }
             if (_subText != null)
             {
-                _subText.text = alive ? "KAZANDIN" : "MAC BITTI";
+                _subText.text = alive ? "KAZANDIN" : "MAÇ BİTTİ";
             }
             SetValues(kills.ToString(), FormatTime(seconds), aliveCount.ToString(), total.ToString());
         }

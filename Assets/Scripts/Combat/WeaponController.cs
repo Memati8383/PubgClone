@@ -63,6 +63,7 @@ namespace PubgClone
 
         private void Update()
         {
+            TickFlashPool();
             if (!IsLocalPlayer()) return;
             if (_player == null || !_player.IsAlive)
             {
@@ -228,25 +229,72 @@ namespace PubgClone
 
         private float RandomCone() => Random.Range(-_spread, _spread);
 
+        // Muzzle flash is pooled: at 750 RPM the old per-shot GameObject + Light pair allocated
+        // fifty objects a second and forced a GC pause on a phone mid-firefight.
+        private const int FlashPoolSize = 6;
+        private const float FlashLife = 0.05f;
+
+        private struct FlashSlot
+        {
+            public GameObject Go;
+            public Light Light;
+            public float HideAt;
+        }
+
+        private FlashSlot[] _flashSlots;
+        private int _flashCursor;
+
+        private void EnsureFlashPool()
+        {
+            if (_flashSlots != null) return;
+            _flashSlots = new FlashSlot[FlashPoolSize];
+            for (int i = 0; i < FlashPoolSize; i++)
+            {
+                var go = new GameObject("Flash" + i);
+                go.transform.SetParent(transform, false);
+                var sr = go.AddComponent<SpriteRenderer>();
+                sr.sprite = FlashSprite;
+                sr.color = new Color(1f, 0.85f, 0.4f, 1f);
+                sr.sortingOrder = 120;
+
+                var lgo = new GameObject("FlashLight" + i);
+                lgo.transform.SetParent(go.transform, false);
+                var l = lgo.AddComponent<Light>();
+                l.type = LightType.Point;
+                l.range = 7f;
+                l.intensity = 3.2f;
+                l.color = new Color(1f, 0.8f, 0.45f);
+
+                go.SetActive(false);
+                _flashSlots[i] = new FlashSlot { Go = go, Light = l, HideAt = -1f };
+            }
+        }
+
+        private void TickFlashPool()
+        {
+            if (_flashSlots == null) return;
+            float now = Time.time;
+            for (int i = 0; i < _flashSlots.Length; i++)
+            {
+                if (_flashSlots[i].Go != null && _flashSlots[i].Go.activeSelf && now >= _flashSlots[i].HideAt)
+                    _flashSlots[i].Go.SetActive(false);
+            }
+        }
+
         private void MuzzleFlash(Vector3 pos)
         {
-            var go = new GameObject("Flash");
-            go.transform.position = pos;
-            go.transform.rotation = Quaternion.LookRotation(_cam != null ? _cam.AimRotation * Vector3.forward : Vector3.forward);
-            go.transform.localScale = Vector3.one * 1.5f;
-            var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = FlashSprite;
-            sr.color = new Color(1f, 0.85f, 0.4f, 1f);
-            sr.sortingOrder = 120;
-            var lgo = new GameObject("FlashLight");
-            lgo.transform.position = pos;
-            var l = lgo.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.range = 7f;
-            l.intensity = 3.2f;
-            l.color = new Color(1f, 0.8f, 0.45f);
-            Destroy(go, 0.05f);
-            Destroy(lgo, 0.05f);
+            EnsureFlashPool();
+            _flashCursor = (_flashCursor + 1) % FlashPoolSize;
+            var slot = _flashSlots[_flashCursor];
+            if (slot.Go == null) return;
+
+            slot.Go.transform.position = pos;
+            slot.Go.transform.rotation = Quaternion.LookRotation(_cam != null ? _cam.AimRotation * Vector3.forward : Vector3.forward);
+            slot.Go.transform.localScale = Vector3.one * 1.5f;
+            if (slot.Light != null) slot.Light.transform.position = pos;
+            slot.Go.SetActive(true);
+            slot.HideAt = Time.time + FlashLife;
+            _flashSlots[_flashCursor] = slot;
         }
 
         private static Sprite _flashSprite;

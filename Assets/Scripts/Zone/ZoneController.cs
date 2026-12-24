@@ -29,6 +29,12 @@ namespace PubgClone
         private float _toRadius;
         private float _damageTimer;
 
+        // The countdown lives on the server and is published at 4 Hz; writing a NetworkVariable
+        // every frame put a timer float on the wire sixty times a second for no reader.
+        private const float TimePushInterval = 0.25f;
+        private float _phaseLeft;
+        private float _publishedLeft;
+
         private void Awake() => Instance = this;
 
         public override void OnNetworkSpawn()
@@ -38,40 +44,68 @@ namespace PubgClone
 
         private void InitServer()
         {
+            ResetForMatchServer();
+        }
+
+        /// <summary>Wipes the previous match's zone and arms the pre-phase countdown.</summary>
+        public void ResetForMatchServer()
+        {
+            if (!IsServer) return;
             Center.Value = Vector3.zero;
             Radius.Value = StartRadius;
             Phase.Value = -1;
             Shrinking.Value = false;
-            PhaseTimeLeft.Value = 30f;
+            _phaseLeft = 30f;
+            PublishTime(force: true);
+            _damageTimer = 0f;
+        }
+
+        /// <summary>Test hook: jumps the phase countdown to the given value on the server.</summary>
+        public void ForcePhaseTimeServer(float seconds)
+        {
+            if (!IsServer) return;
+            _phaseLeft = Mathf.Max(0f, seconds);
+            PublishTime(force: true);
+        }
+
+        private void PublishTime(bool force = false)
+        {
+            if (!force && Mathf.Abs(_phaseLeft - _publishedLeft) < TimePushInterval) return;
+            _publishedLeft = _phaseLeft;
+            PhaseTimeLeft.Value = _phaseLeft;
         }
 
         private void Update()
         {
             if (!IsServer) return;
+            // The countdown does not run during the lobby: boots on the ground before the blue wall moves.
+            var director = MatchDirector.Instance;
+            if (director != null && director.LobbyPhase.Value) return;
 
-            PhaseTimeLeft.Value -= Time.deltaTime;
+            _phaseLeft -= Time.deltaTime;
 
             if (Shrinking.Value)
             {
                 float total = PhaseShrink[Mathf.Max(0, Phase.Value)];
-                float t = total > 0f ? 1f - Mathf.Clamp01(PhaseTimeLeft.Value / total) : 1f;
+                float t = total > 0f ? 1f - Mathf.Clamp01(_phaseLeft / total) : 1f;
                 Radius.Value = Mathf.Lerp(_fromRadius, _toRadius, t);
                 Center.Value = Vector3.Lerp(_fromCenter, _toCenter, t);
-                if (PhaseTimeLeft.Value <= 0f)
+                if (_phaseLeft <= 0f)
                 {
                     Shrinking.Value = false;
                     Radius.Value = _toRadius;
                     Center.Value = _toCenter;
-                    PhaseTimeLeft.Value = PhaseWait[Mathf.Min(Phase.Value, PhaseWait.Length - 1)];
+                    _phaseLeft = PhaseWait[Mathf.Min(Phase.Value, PhaseWait.Length - 1)];
                 }
             }
-            else if (PhaseTimeLeft.Value <= 0f)
+            else if (_phaseLeft <= 0f)
             {
                 int next = Phase.Value + 1;
-                if (next >= GameInfo.ZonePhaseCount) return;
+                if (next >= GameInfo.ZonePhaseCount) { PublishTime(); return; }
                 StartShrink(next);
             }
 
+            PublishTime();
             TickZoneDamage();
         }
 
@@ -90,7 +124,8 @@ namespace PubgClone
             _toCenter.y = 0f;
 
             Shrinking.Value = true;
-            PhaseTimeLeft.Value = PhaseShrink[Mathf.Min(next, PhaseShrink.Length - 1)];
+            _phaseLeft = PhaseShrink[Mathf.Min(next, PhaseShrink.Length - 1)];
+            PublishTime(force: true);
         }
 
         private void TickZoneDamage()

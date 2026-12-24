@@ -19,6 +19,8 @@ namespace PubgClone
         public NetworkVariable<int> FirstAids = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<int> Grenades = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         public NetworkVariable<int> ActiveSlot = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        /// <summary>0 none, 1 L1, 2 L2, 3 L3 — drives the ammo pool ceiling.</summary>
+        public NetworkVariable<int> BackpackTier = new NetworkVariable<int>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
         private PlayerNet _player;
 
@@ -40,11 +42,26 @@ namespace PubgClone
             return 0;
         }
 
+        /// <summary>Reserve ammo ceiling: 300 bare, +60 per backpack level up to 500.</summary>
+        public int AmmoCapacity
+        {
+            get
+            {
+                switch (BackpackTier.Value)
+                {
+                    case 3: return 500;
+                    case 2: return 420;
+                    case 1: return 360;
+                    default: return 300;
+                }
+            }
+        }
+
         public void ChangeAmmo(ushort ammoId, int delta)
         {
             if (!IsServer) return;
             int current = AmmoFor(ammoId) + delta;
-            current = Mathf.Clamp(current, 0, 300);
+            current = Mathf.Clamp(current, 0, AmmoCapacity);
             if (ammoId == ItemIds.Ammo762) Ammo762.Value = current;
             else if (ammoId == ItemIds.Ammo9) Ammo9.Value = current;
         }
@@ -80,7 +97,22 @@ namespace PubgClone
                         Mag1.Value = def.MagSize;
                         return true;
                     }
-                    return false;
+                    // Both slots full: swap the weapon in hand onto the ground and take the new one.
+                    // The dropped gun is broadcast so every client sees it.
+                    {
+                        bool slot0 = ActiveSlot.Value == 0;
+                        ushort oldId = slot0 ? Weapon0.Value : Weapon1.Value;
+                        var oldDef = Items.Get(oldId);
+                        var director = MatchDirector.Instance;
+                        if (oldDef != null && director != null && director.IsServer)
+                        {
+                            Vector3 dropAt = transform.position + transform.forward * 0.6f + Vector3.up * 0.3f;
+                            director.DropLootEverywhereRpc(LootSpawner.NextDropId(), oldId, 1, dropAt);
+                        }
+                        if (slot0) { Weapon0.Value = itemId; Mag0.Value = def.MagSize; }
+                        else { Weapon1.Value = itemId; Mag1.Value = def.MagSize; }
+                        return true;
+                    }
                 case ItemKind.Ammo:
                 {
                     int before = AmmoFor(itemId);
@@ -117,7 +149,12 @@ namespace PubgClone
                     }
                     return false;
                 case ItemKind.Backpack:
+                {
+                    int tier = itemId == ItemIds.Backpack3 ? 3 : itemId == ItemIds.Backpack2 ? 2 : 1;
+                    if (tier <= BackpackTier.Value) return false;
+                    BackpackTier.Value = tier;
                     return true;
+                }
                 default:
                     return false;
             }
@@ -131,16 +168,11 @@ namespace PubgClone
             if (!LootSpawner.TryResolve(lootId, out ushort realItem, out int realAmount)) return;
             if (ApplyItemServer(realItem, realAmount))
             {
+                var director = MatchDirector.Instance;
+                if (director != null) director.LootTakenEverywhereRpc(lootId);
                 LootSpawner.MarkTaken(lootId);
-                LootTakenClientRpc(lootId);
+                LootSpawner.RemoveLocal(lootId);
             }
-        }
-
-        [ClientRpc]
-        private void LootTakenClientRpc(uint lootId)
-        {
-            LootSpawner.MarkTaken(lootId);
-            LootSpawner.RemoveLocal(lootId);
         }
 
         public void RequestPickup(uint lootId, ushort itemId, int amount)
@@ -175,19 +207,21 @@ namespace PubgClone
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         public void UseMedServerRpc(bool firstAid)
         {
-            if (_player == null || !_player.IsAlive || _player.Down.Value) return;
+            if (_player == null || !_player.CanHealServer) return;
+            ItemDef def = Items.Get(firstAid ? ItemIds.FirstAid : ItemIds.Bandage);
+            if (def == null) return;
             if (firstAid)
             {
                 if (FirstAids.Value <= 0) return;
                 FirstAids.Value--;
-                _player.HealServer(55f);
             }
             else
             {
                 if (Bandages.Value <= 0) return;
                 Bandages.Value--;
-                _player.HealServer(15f);
             }
+            // Heal runs over the item's HealSeconds on the server; downtime is the cost.
+            _player.StartHealServer(def.HealAmount, def.HealSeconds);
         }
 
         public void DropAllServer()

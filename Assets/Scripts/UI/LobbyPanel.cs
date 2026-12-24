@@ -98,7 +98,7 @@ namespace PubgClone
             Transform c = card.transform;
             Vector2 tl = new Vector2(0f, 1f);
 
-            Text heading = UIBuild.Label("InfoHeading", c, "ODA BILGISI", 12, UIBuild.Muted,
+            Text heading = UIBuild.Label("InfoHeading", c, "ODA BİLGİSİ", 12, UIBuild.Muted,
                 TextAnchor.MiddleLeft, FontStyle.Bold);
             UIBuild.Place(heading.rectTransform, tl, tl, new Vector2(18f, -18f), new Vector2(284f, 16f));
 
@@ -142,7 +142,7 @@ namespace PubgClone
 
         private void BuildRoomListHeader()
         {
-            Text caption = UIBuild.Label("RoomsCaption", Root, "ODA LISTESI", 12, UIBuild.Muted,
+            Text caption = UIBuild.Label("RoomsCaption", Root, "ODA LİSTESİ", 12, UIBuild.Muted,
                 TextAnchor.MiddleLeft, FontStyle.Bold);
             caption.horizontalOverflow = HorizontalWrapMode.Overflow;
             UIBuild.Place(caption.rectTransform, new Vector2(1f, 1f), new Vector2(0f, 1f),
@@ -189,7 +189,7 @@ namespace PubgClone
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 34f;
 
-            _emptyText = UIBuild.Label("Empty", Root, "ODA YOK — KOD ILE KATIL VEYA ODA KUR", 24,
+            _emptyText = UIBuild.Label("Empty", Root, "ODA YOK — KOD İLE KATIL VEYA ODA KUR", 24,
                 UIBuild.Muted, TextAnchor.MiddleCenter, FontStyle.Bold);
             UIBuild.Place(_emptyText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0f, -20f), new Vector2(540f, 90f));
@@ -199,7 +199,7 @@ namespace PubgClone
         {
             Vector2 br = new Vector2(1f, 0f);
 
-            _startBtn = UIBuild.Btn(Root, "StartBtn", "BASLA", UIBuild.Accent, UIBuild.Ink, 28,
+            _startBtn = UIBuild.Btn(Root, "StartBtn", "BAŞLA", UIBuild.Accent, UIBuild.Ink, 28,
                 OnStartClicked, out _);
             UIBuild.Place(_startBtn.GetComponent<RectTransform>(), br, br,
                 new Vector2(-224f, 60f), new Vector2(320f, 64f));

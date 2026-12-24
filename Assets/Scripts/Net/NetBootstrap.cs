@@ -175,7 +175,7 @@ namespace PubgClone
             if (Busy || Manager == null) return false;
             if (string.IsNullOrWhiteSpace(joinCode)) { SetStatus("Kod bos."); return false; }
             Busy = true;
-            SetStatus("Baglaniliyor...");
+            SetStatus("Bağlanılıyor...");
 
             try
             {
@@ -196,11 +196,11 @@ namespace PubgClone
                 Transport.SetRelayServerData(data);
                 if (!Manager.StartClient())
                 {
-                    SetStatus("Baglanti baslatilamadi.");
+                    SetStatus("Bağlantı baslatilamadi.");
                     return false;
                 }
                 _lastCode = normalizedCode;
-                SetStatus("Sunucuya baglaniliyor...");
+                SetStatus("Sunucuya bağlanılıyor...");
                 return true;
             }
             catch (Exception e)
@@ -240,10 +240,10 @@ namespace PubgClone
             if (Transport != null) Transport.SetConnectionData(host, 7777);
             if (!Manager.StartClient())
             {
-                SetStatus("Baglanti baslatilamadi: " + host);
+                SetStatus("Bağlantı baslatilamadi: " + host);
                 return;
             }
-            SetStatus("Baglaniliyor: " + host);
+            SetStatus("Bağlanılıyor: " + host);
         }
 
         // ---- Reconnect ----------------------------------------------------------------
@@ -257,7 +257,7 @@ namespace PubgClone
             if (Manager == null || Busy) return false;
             if (string.IsNullOrWhiteSpace(_lastCode))
             {
-                SetStatus("Yeniden baglanilacak oda yok.");
+                SetStatus("Yeniden bağlanılacak oda yok.");
                 return false;
             }
 
@@ -305,8 +305,6 @@ namespace PubgClone
             }
         }
 
-        private int managerSeed() => _seed;
-
         private void OnClientDisconnected(ulong clientId)
         {
             if (Manager == null) return;
@@ -314,7 +312,7 @@ namespace PubgClone
             if (!Manager.IsServer && clientId == Manager.LocalClientId)
             {
                 ConnectionLost = true;
-                SetStatus("Baglanti koptu.");
+                SetStatus("Bağlantı koptu.");
             }
         }
 

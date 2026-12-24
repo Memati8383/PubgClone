@@ -220,6 +220,11 @@ namespace PubgClone
             Check("B7 19 bot", bots == 19, "n=" + bots);
             Check("B8 local player", d != null && d.LocalPlayer != null && d.LocalPlayer.IsOwner);
 
+            // Lobi: herkes gelene kadar bekleme adasi.
+            float lobbyWait = 0f;
+            while (lobbyWait < 45f && d != null && d.LobbyPhase.Value) { lobbyWait += Time.deltaTime; yield return null; }
+            Check("B8b lobi kapandi, ucaga gecildi", d != null && !d.LobbyPhase.Value, "t=" + lobbyWait.ToString("0.0") + "s");
+
             // Ucus: ucak hatti, atlama, serbest dusus, parasut, inis.
             var lp = MatchDirector.Instance != null ? MatchDirector.Instance.LocalPlayer : null;
             if (lp == null) yield break;
@@ -409,6 +414,10 @@ namespace PubgClone
             var inv = lp.Inventory;
             Check("E1 envanter var", inv != null);
 
+            // Keep bots off this player while the heal runs its 3 s HealSeconds; re-enabled at the end.
+            var pausedBrains = UnityEngine.Object.FindObjectsByType<BotBrain>(FindObjectsInactive.Exclude);
+            for (int i = 0; i < pausedBrains.Length; i++) pausedBrains[i].enabled = false;
+
             uint fake = 900001;
             inv.ApplyItemServer(ItemIds.Ar47, 1);
             yield return null;
@@ -436,11 +445,16 @@ namespace PubgClone
             Check("E7 bandaj eklendi", inv.Bandages.Value == 3, "n=" + inv.Bandages.Value);
 
             // Hasar al, bandajla iyileş.
+            lp.Down.Value = false;
+            lp.Health.Value = PlayerNet.MaxHealth;
+            yield return null;
             lp.ApplyDamageServer(new DamageInfo(40f, 0, HitZone.Limb, lp.transform.position, Vector3.zero));
             yield return null;
             float hurt = lp.Health.Value;
             inv.UseMedServerRpc(false);
             yield return null;
+            // Bandage now heals over its 3 s HealSeconds instead of snapping to full.
+            yield return new WaitForSeconds(3.2f);
             Check("E8 hasar uygulandı", hurt < 100f, "hp=" + hurt.ToString("0.0"));
             Check("E9 bandaj iyileştiriyor", lp.Health.Value > hurt, hurt.ToString("0.0") + " -> " + lp.Health.Value.ToString("0.0"));
             Check("E10 bandaj tüketildi", inv.Bandages.Value == 2, "n=" + inv.Bandages.Value);
@@ -457,6 +471,7 @@ namespace PubgClone
             inv.SwitchSlotServerRpc();
             yield return null;
 
+            for (int i = 0; i < pausedBrains.Length; i++) if (pausedBrains[i] != null) pausedBrains[i].enabled = true;
         }
 
         private IEnumerator TestLootSecurity()
@@ -661,7 +676,7 @@ namespace PubgClone
             // Fazı zorla: süre dolunca küçülmeye başlamalı. Küçülme sürüyorsa önce bitir.
             zone.Shrinking.Value = false;
             yield return null;
-            zone.PhaseTimeLeft.Value = 0.05f;
+            zone.ForcePhaseTimeServer(0.05f);
             yield return new WaitForSeconds(0.4f);
             int p1 = zone.Phase.Value;
             Check("G3 faz ilerliyor", p1 > p0, p0 + " -> " + p1);

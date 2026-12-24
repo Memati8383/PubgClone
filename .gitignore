@@ -47,6 +47,14 @@ desktop.ini
 .utmp/
 .ai-game-dev/
 
+# Netcode for GameObjects runtime-generated assets
+Assets/netcode-build-assets-temp/
+Assets/netcode-build-assets-temp.meta
+
+# Local logs and helper files
+*.log
+.vsconfig
+
 # Agent workspace
 .freepi/
 

@@ -65,7 +65,25 @@ namespace PubgClone
 
         public static void MarkTaken(uint lootId) => Taken.Add(lootId);
 
-        public static void ClearTaken() { Taken.Clear(); }
+        public static void ClearTaken()
+        {
+            Taken.Clear();
+            CatalogItem.Clear();
+            CatalogAmount.Clear();
+            Active.Clear();
+        }
+
+        /// <summary>
+        /// Spawns a crate from server-broadcast data on every peer. The lobby drop and the death
+        /// drop never come from the deterministic seed, so each client is told exactly which id
+        /// sits where. Idempotent: a second delivery of the same id is ignored.
+        /// </summary>
+        public static void SpawnSynced(uint lootId, ushort itemId, int amount, Vector3 position)
+        {
+            if (Instance == null) return;
+            if (Active.ContainsKey(lootId) || Taken.Contains(lootId)) return;
+            Instance.SpawnOne(position, itemId, amount, lootId);
+        }
 
         public void SpawnAll(int seed, List<Vector3> spots)
         {
@@ -213,15 +231,36 @@ namespace PubgClone
             _spawned.Add(go);
         }
 
-        /// <summary>Server-side death drop. Crates the fallen player's kit near the corpse.</summary>
+        // Monotonic counter so every dropped crate gets an id no seed crate can collide with.
+        private static uint _dropIdCursor = 4000000u;
+
+        public static uint NextDropId() => _dropIdCursor++;
+
+        /// <summary>
+        /// Server-side death drop. The server picks the ids and broadcasts each crate through
+        /// MatchDirector so every client shows the same drop at the same corner of the corpse.
+        /// </summary>
         public static void DropBurst(Vector3 position, ushort w0, ushort w1, int ammo762, int ammo9)
         {
             if (Instance == null) return;
-            uint nextId = (uint)(4000000 + Random.Range(0, 100000));
-            if (w0 != ItemIds.None) Instance.SpawnOne(position + Vector3.right * 0.7f, w0, 1, nextId++);
-            if (w1 != ItemIds.None) Instance.SpawnOne(position + Vector3.left * 0.7f, w1, 1, nextId++);
-            if (ammo762 > 0) Instance.SpawnOne(position + Vector3.forward * 0.7f, ItemIds.Ammo762, Mathf.Min(60, ammo762), nextId++);
-            if (ammo9 > 0) Instance.SpawnOne(position + Vector3.back * 0.7f, ItemIds.Ammo9, Mathf.Min(60, ammo9), nextId++);
+            var director = MatchDirector.Instance;
+            if (w0 != ItemIds.None) EmitDrop(director, position + Vector3.right * 0.7f, w0, 1);
+            if (w1 != ItemIds.None) EmitDrop(director, position + Vector3.left * 0.7f, w1, 1);
+            if (ammo762 > 0) EmitDrop(director, position + Vector3.forward * 0.7f, ItemIds.Ammo762, Mathf.Min(60, ammo762));
+            if (ammo9 > 0) EmitDrop(director, position + Vector3.back * 0.7f, ItemIds.Ammo9, Mathf.Min(60, ammo9));
+        }
+
+        private static void EmitDrop(MatchDirector director, Vector3 position, ushort itemId, int amount)
+        {
+            uint lootId = NextDropId();
+            if (director != null && director.IsServer)
+            {
+                director.DropLootEverywhereRpc(lootId, itemId, amount, position);
+            }
+            else
+            {
+                SpawnSynced(lootId, itemId, amount, position);
+            }
         }
     }
 }

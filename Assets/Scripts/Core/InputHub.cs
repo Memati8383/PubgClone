@@ -21,6 +21,20 @@ namespace PubgClone
         public static bool LeanRightHeld;
 
         public static bool FirePressed;
+        private static bool _interactUsed;
+
+        /// <summary>
+        /// One interact press, one consumer. Airdrop, revive, vehicle and loot all ask; the first
+        /// caller in the frame wins and the rest get false, so standing next to a crate and a car
+        /// does not open both.
+        /// </summary>
+        public static bool ConsumeInteract()
+        {
+            if (_interactUsed || !InteractPressed) return false;
+            _interactUsed = true;
+            return true;
+        }
+
         public static bool JumpPressed;
         public static bool ReloadPressed;
         public static bool InteractPressed;
@@ -153,6 +167,7 @@ namespace PubgClone
             JumpPressed = jumpPressed;
             ReloadPressed = reloadPressed;
             InteractPressed = interactPressed;
+            _interactUsed = false;
             SwitchViewPressed = viewPressed;
             HealPressed = healPressed;
             DropPressed = dropPressed;

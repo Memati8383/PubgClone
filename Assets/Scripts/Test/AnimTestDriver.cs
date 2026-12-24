@@ -48,7 +48,7 @@ namespace PubgClone
 
             // Land: auto-drop already happens, wait until ground
             t = 0f;
-            while (t < 45f && _net.Deploy.Value != PlayerFlight.ModeGround) { t += Time.deltaTime; yield return null; }
+            while (t < 150f && _net.Deploy.Value != PlayerFlight.ModeGround) { t += Time.deltaTime; yield return null; }
 
             _anim = _net.GetComponentInChildren<Animator>();
             if (_anim == null) { _log.AppendLine("FAIL animator missing"); Finish(); yield break; }
@@ -88,6 +88,20 @@ namespace PubgClone
                     + " item=" + target.ItemId + " label=" + target.Label + " destroyed=" + (target == null));
             }
 
+            // Move to the flat staging island so movement states cannot be blocked by buildings.
+            if (IslandGenerator.Instance != null && IslandGenerator.Instance.StagingPoints.Count > 0)
+            {
+                _motor.Teleport(new Vector3(0f, 4.35f, -430f), 0f);
+                yield return new WaitForSeconds(0.3f);
+            }
+
+            if (_net.Inventory != null && _net.Inventory.ActiveWeaponId == ItemIds.None)
+            {
+                _net.Inventory.ApplyItemServer(ItemIds.Ar47, 1);
+                _net.Inventory.ApplyItemServer(ItemIds.Ammo762, 60);
+                yield return new WaitForSeconds(0.2f);
+            }
+
             yield return State("idle", "idle", 0f, false, false, false);
             yield return State("run", "run forward", 1f, false, false, false);
             yield return State("sprint", "sprint forward", 1f, false, true, false);
@@ -120,7 +134,7 @@ namespace PubgClone
 
             // Death: authoritative damage on the host path
             yield return new WaitForSeconds(0.2f);
-            _net.ApplyDamageServer(new DamageInfo(9999f, 999999, HitZone.Torso, _net.transform.position, Vector3.forward, 0));
+            _net.ApplyDamageServer(new DamageInfo(9999f, 999999, HitZone.Torso, _net.transform.position, Vector3.forward, ItemIds.Bolt98));
             yield return new WaitForSeconds(1.5f);
             Record("death", "death from front");
             yield return new WaitForSeconds(0.5f);

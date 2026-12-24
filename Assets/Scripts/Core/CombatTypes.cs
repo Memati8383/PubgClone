@@ -55,11 +55,12 @@ namespace PubgClone
         /// <summary>Fraction of incoming damage the armour soaks. PUBG-ish curve.</summary>
         public static float ArmorAbsorption(ArmorTier tier, bool headshot)
         {
+            // A helmet sits over the skull and soaks a little more than a plate over the chest.
             switch (tier)
             {
-                case ArmorTier.L1: return headshot ? 0.30f : 0.30f;
-                case ArmorTier.L2: return headshot ? 0.40f : 0.40f;
-                case ArmorTier.L3: return headshot ? 0.55f : 0.55f;
+                case ArmorTier.L1: return headshot ? 0.35f : 0.30f;
+                case ArmorTier.L2: return headshot ? 0.45f : 0.40f;
+                case ArmorTier.L3: return headshot ? 0.60f : 0.55f;
                 default: return 0f;
             }
         }

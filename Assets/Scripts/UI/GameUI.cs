@@ -135,7 +135,7 @@ namespace PubgClone
             Transform c = card.transform;
             Vector2 top = new Vector2(0.5f, 1f);
 
-            Text title = UIBuild.Label("Title", c, "BAGLANTI KOPTU", 40, UIBuild.White, TextAnchor.MiddleCenter, FontStyle.Bold);
+            Text title = UIBuild.Label("Title", c, "BAĞLANTI KOPTU", 40, UIBuild.White, TextAnchor.MiddleCenter, FontStyle.Bold);
             UIBuild.Place(title.rectTransform, top, top, new Vector2(0f, -34f), new Vector2(540f, 56f));
 
             Image underline = UIBuild.Img("Underline", c, UIBuild.Accent);
@@ -149,7 +149,7 @@ namespace PubgClone
             UIBuild.Place(retry.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(-120f, 42f), new Vector2(270f, 68f));
 
-            Button exit = UIBuild.Btn(c, "ExitBtn", "CIKIS", UIBuild.Danger, UIBuild.White, 26,
+            Button exit = UIBuild.Btn(c, "ExitBtn", "ÇIKIŞ", UIBuild.Danger, UIBuild.White, 26,
                 OnReconnectExitClicked, out _);
             UIBuild.Place(exit.GetComponent<RectTransform>(), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(160f, 42f), new Vector2(220f, 68f));
@@ -163,7 +163,7 @@ namespace PubgClone
             NetBootstrap nb = NetBootstrap.Instance;
             if (nb == null || _reconnecting) return;
             _reconnecting = true;
-            if (_reconnectStatus != null) _reconnectStatus.text = "Yeniden baglaniliyor...";
+            if (_reconnectStatus != null) _reconnectStatus.text = "Yeniden bağlanılıyor...";
             bool ok = false;
             try
             {
@@ -175,7 +175,7 @@ namespace PubgClone
             }
             if (!ok && _reconnectStatus != null)
             {
-                _reconnectStatus.text = string.IsNullOrEmpty(nb.Status) ? "Baglanilamadi." : nb.Status;
+                _reconnectStatus.text = string.IsNullOrEmpty(nb.Status) ? "Bağlanılamadı." : nb.Status;
             }
         }
 

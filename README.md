@@ -1,7 +1,7 @@
 # PubgClone
 
 Unity 6000.7.1f1 · URP 17.7 · Netcode for GameObjects 3.3.1 · Relay / Lobby / Auth
-Mobil (Android, IL2CPP ARM64) battle royale — 20 oyuncu, 1 km ada, 5 zone fazi.
+Mobil (Android, IL2CPP ARM64) battle royale — 20 oyuncu, 600 m ada, 5 zone fazi.
 
 ## Sahne
 
@@ -84,10 +84,15 @@ olustur, alanlari doldur — kod degismez.
 - Zone: 5 faz, 300/150/70/32/8 m, hasar 0.6 → 10 sn
 - Loot: 400+ nokta, deterministik (seed), server "alindi" seti tutar
 - Netcode: server-yetkili can/zirh, client-simule mermi, owner-yetkili hareket
+- Hasar RPC'si: gonderici sahipligi + takim kontrolu + silah sahipligi dogrulanir; bomba tavani 120
+- Iyilesme HealSeconds boyunca surer; sirt cantasi mermi tavanini 300 -> 500 cikarir
+- UAZ: surucu client simulasyonu, MatchDirector.Vehicle NetworkVariable'lari ile replike
+- Bot loot'u, olum sandigi ve silah takasi DropLootEverywhereRpc/LootTakenEverywhereRpc ile herkese yayinlanir
+- Zone geri sayimi lobi bitene kadar calismaz
 
 ## Otomatik test
 
-`Assets/Scripts/Test/AutoTestDriver.cs` — 81 kontrol, tek kosuda ~70 sn.
+`Assets/Scripts/Test/AutoTestDriver.cs` — 113 kontrol, tek kosuda ~75 sn.
 Editor menusu: **PubgClone/Auto Test** ya da:
 
 ```

@@ -131,6 +131,11 @@ namespace PubgClone
             // ---------------- B. Ucus ----------------
             Snap("01_menu");
             Section("B. Ucus");
+            Step("B0 Lobi bekleme adasi", MatchDirector.Instance.LobbyPhase.Value, "y=" + _lp.transform.position.y.ToString("0"));
+            float lobbyT = 0f;
+            while (lobbyT < 45f && MatchDirector.Instance.LobbyPhase.Value) { lobbyT += Time.deltaTime; yield return null; }
+            Step("B0b Lobi 30 sn sonra kapandi", !MatchDirector.Instance.LobbyPhase.Value, "t=" + lobbyT.ToString("0.0") + "s");
+            yield return new WaitForSeconds(0.2f);
             Snap("02_plane");
             Step("B1 Ucakta", _lp.Deploy.Value == PlayerFlight.ModePlane, "y=" + _lp.transform.position.y.ToString("0"));
             float t = 0f;

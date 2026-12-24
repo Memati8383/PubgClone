@@ -72,6 +72,7 @@ namespace PubgClone
 
         public void Apply(PlayerMotor motor)
         {
+            if (CinematicIntro.BlockCamera) return;
             if (Cam == null || motor == null) return;
 
             float eye = motor.EyeHeight;

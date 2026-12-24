@@ -44,6 +44,7 @@ namespace PubgClone
         private RawImage _mapImage;
         private Image _zoneRing;
         private Image _playerArrow;
+        private Image _routeLine;
         private Image _warnArrow;
         private Text _warnText;
         private GameObject _warnRoot;
@@ -145,6 +146,11 @@ namespace PubgClone
 
             _teamLayer = UIBuild.Node("TeamLayer", _content);
             UIBuild.Stretch(_teamLayer);
+
+            _routeLine = UIBuild.Img("RouteLine", _content, new Color(1f, 0.85f, 0.30f, 0.9f));
+            PlaceMapChild(_routeLine.rectTransform);
+            _routeLine.rectTransform.sizeDelta = new Vector2(10f, 3f);
+            _routeLine.enabled = false;
 
             _playerArrow = UIBuild.Img("PlayerArrow", _content, Color.white);
             _playerArrow.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
@@ -319,10 +325,32 @@ namespace PubgClone
             PlayerNet local = director != null ? director.LocalPlayer : null;
             ZoneController zone = ZoneController.Instance;
 
+            UpdateRouteLine();
             UpdatePlayerArrow(local, _playerArrow);
             UpdateTeamMarkers(local, director, _teamLayer, _teamDots, MapSize, 8f);
             UpdateZone(local, zone, generated);
             if (_fullOpen) RefreshFullMap();
+        }
+
+        private void UpdateRouteLine()
+        {
+            if (_routeLine == null) return;
+            var flight = FlightController.Instance;
+            bool show = flight != null && (flight.Active.Value || (MatchDirector.Instance != null && MatchDirector.Instance.LobbyPhase.Value));
+            if (!show)
+            {
+                if (_routeLine.enabled) _routeLine.enabled = false;
+                return;
+            }
+            Vector2 a = WorldToMap(flight.Start.Value.x, flight.Start.Value.z, MapSize);
+            Vector2 b = WorldToMap(flight.End.Value.x, flight.End.Value.z, MapSize);
+            Vector2 d = b - a;
+            float len = d.magnitude;
+            if (len < 1f) { _routeLine.enabled = false; return; }
+            _routeLine.enabled = true;
+            _routeLine.rectTransform.anchoredPosition = (a + b) * 0.5f;
+            _routeLine.rectTransform.sizeDelta = new Vector2(len, 3f);
+            _routeLine.rectTransform.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
         }
 
         private void RefreshFullMap()

@@ -79,7 +79,7 @@ namespace PubgClone
         private void Update()
         {
             var md = MatchDirector.Instance;
-            if (md != null && md.MatchOver.Value) return;
+            if (md != null && (md.MatchOver.Value || md.LobbyPhase.Value)) return;
             if (_net == null || !_net.IsServer) return;
             if (!_net.IsAlive) return;
 
@@ -222,8 +222,11 @@ namespace PubgClone
             bool applied = _inv.ApplyItemServer(_loot.ItemId, _loot.Amount);
             if (applied)
             {
-                LootSpawner.MarkTaken(_loot.LootId);
-                Destroy(_loot.gameObject);
+                // Broadcast so the crate disappears on every client, not just on the host.
+                uint takenId = _loot.LootId;
+                var director = MatchDirector.Instance;
+                if (director != null) director.LootTakenEverywhereRpc(takenId);
+                else { LootSpawner.MarkTaken(takenId); Destroy(_loot.gameObject); }
             }
             else
             {
