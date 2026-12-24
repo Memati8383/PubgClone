@@ -46,7 +46,15 @@ namespace PubgClone
             _dead = false;
 
             string want = Pick();
-            if (want == _current) return;
+            if (want == _current)
+            {
+                // Clips ship with wrapMode Default (hold last frame). Restart the loop by hand
+                // so a long idle/walk never freezes on its final pose.
+                var si = _anim.GetCurrentAnimatorStateInfo(0);
+                if (si.normalizedTime >= 1f && !_anim.IsInTransition(0))
+                    _anim.Play(_current, 0, 0f);
+                return;
+            }
             _current = want;
             _anim.speed = 1f;
             _anim.Play(want, 0, 0f);
@@ -56,6 +64,16 @@ namespace PubgClone
         {
             // Havada yer adimi klipi oynamaz: ziplama dongusu.
             if (_net != null && _net.Deploy.Value != PlayerFlight.ModeGround) return "jump loop";
+
+            bool armed = _net != null && _net.Inventory != null && _net.Inventory.ActiveWeaponId != ItemIds.None;
+            if (!armed)
+            {
+                // Empty hands: relaxed idle/walk/run set from the Breathing Idle / Walking / Running clips.
+                if (_motor.IsSprinting && _motor.IsMoving) return "unarmed running";
+                if (_motor.IsMoving) return _motor.IsCrouching || _motor.IsProne ? "unarmed walking" : "unarmed walking";
+                if (_motor.IsCrouching || _motor.IsProne) return "idle crouching";
+                return "unarmed breathing idle";
+            }
 
             if (_motor.IsProne) return _motor.IsMoving ? "walk crouching forward" : "idle crouching";
             if (_motor.IsCrouching) return _motor.IsMoving ? "walk crouching forward" : "idle crouching";

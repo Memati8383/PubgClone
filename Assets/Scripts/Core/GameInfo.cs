@@ -10,7 +10,7 @@ namespace PubgClone
         // Match shape (decided at design lock).
         public const int MaxPlayers = 20;
         public const int SquadSize = 4;
-        public const float MapSizeMeters = 1000f;   // 1 km x 1 km
+        public const float MapSizeMeters = 600f;    // 600 m x 600 m
         public const int ZonePhaseCount = 5;
 
         // Layer indices — mirrored in ProjectSettings/TagManager.asset by PubgBootstrap.
@@ -26,10 +26,22 @@ namespace PubgClone
 
         // Masks resolved from the layer names, falling back to the indices above if the
         // bootstrap has not run yet (a fresh checkout in a runner, for instance).
-        public static int MaskPlayerRoot => 1 << Resolve(LayerNamePlayerRoot, LayerPlayerRoot);
-        public static int MaskHitbox => 1 << Resolve(LayerNameHitbox, LayerHitbox);
-        public static int MaskWorld => 1 << Resolve(LayerNameWorld, LayerWorld);
-        public static int MaskLoot => 1 << Resolve(LayerNameLoot, LayerLoot);
+        private static int _maskPlayerRoot, _maskHitbox, _maskWorld, _maskLoot, _masksReady;
+
+        public static int MaskPlayerRoot { get { EnsureMasks(); return _maskPlayerRoot; } }
+        public static int MaskHitbox { get { EnsureMasks(); return _maskHitbox; } }
+        public static int MaskWorld { get { EnsureMasks(); return _maskWorld; } }
+        public static int MaskLoot { get { EnsureMasks(); return _maskLoot; } }
+
+        private static void EnsureMasks()
+        {
+            if (_masksReady != 0) return;
+            _maskPlayerRoot = 1 << Resolve(LayerNamePlayerRoot, LayerPlayerRoot);
+            _maskHitbox = 1 << Resolve(LayerNameHitbox, LayerHitbox);
+            _maskWorld = 1 << Resolve(LayerNameWorld, LayerWorld);
+            _maskLoot = 1 << Resolve(LayerNameLoot, LayerLoot);
+            _masksReady = 1;
+        }
 
         /// <summary>What a bullet can hit: world geometry plus character hitboxes.</summary>
         public static int ShotMask => MaskWorld | MaskHitbox;

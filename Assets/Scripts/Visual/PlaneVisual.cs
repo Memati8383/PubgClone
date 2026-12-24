@@ -23,6 +23,16 @@ namespace PubgClone
 
         private void Build()
         {
+            var cfg = VisualConfig.Load();
+            if (cfg != null && cfg.planeModel != null)
+            {
+                var model = Instantiate(cfg.planeModel, transform);
+                model.name = "Model";
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
+                return;
+            }
+
             Material body = MaterialCache.Get(new Color(0.42f, 0.45f, 0.42f));
             Material dark = MaterialCache.Get(new Color(0.22f, 0.24f, 0.25f));
             Material glass = MaterialCache.Get(new Color(0.20f, 0.30f, 0.40f));

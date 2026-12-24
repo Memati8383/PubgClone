@@ -22,7 +22,11 @@ namespace PubgClone
         private void Update()
         {
             var net = GetComponentInParent<PlayerNet>();
-            if (net != null && net.IsSpawned && net.Deploy.Value == PlayerFlight.ModePlane) SetVisible(false);
+            if (net != null && net.IsSpawned)
+            {
+                if (net.Deploy.Value == PlayerFlight.ModePlane) SetVisible(false);
+                else if (!_visible) SetVisible(true);
+            }
         }
 
         public void SetVisible(bool visible)

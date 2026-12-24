@@ -28,6 +28,28 @@ namespace PubgClone
     {
         public static LootSpawner Instance { get; private set; }
         private static readonly HashSet<uint> Taken = new HashSet<uint>();
+        private static readonly Dictionary<uint, ushort> CatalogItem = new Dictionary<uint, ushort>();
+        private static readonly Dictionary<uint, LootPickup> Active = new Dictionary<uint, LootPickup>();
+
+        /// <summary>Removes the loot object on every client once the server confirms the pickup.</summary>
+        public static void RemoveLocal(uint lootId)
+        {
+            if (Active.TryGetValue(lootId, out var p))
+            {
+                Active.Remove(lootId);
+                if (p != null) Object.Destroy(p.gameObject);
+            }
+        }
+        private static readonly Dictionary<uint, int> CatalogAmount = new Dictionary<uint, int>();
+
+        /// <summary>Server-side truth for a loot id: clients never get to name the item or amount.</summary>
+        public static bool TryResolve(uint lootId, out ushort itemId, out int amount)
+        {
+            itemId = 0; amount = 0;
+            if (!CatalogItem.TryGetValue(lootId, out itemId)) return false;
+            CatalogAmount.TryGetValue(lootId, out amount);
+            return true;
+        }
 
         private readonly List<GameObject> _spawned = new List<GameObject>();
         private Transform _root;
@@ -43,7 +65,7 @@ namespace PubgClone
 
         public static void MarkTaken(uint lootId) => Taken.Add(lootId);
 
-        public static void ClearTaken() => Taken.Clear();
+        public static void ClearTaken() { Taken.Clear(); }
 
         public void SpawnAll(int seed, List<Vector3> spots)
         {
@@ -114,6 +136,27 @@ namespace PubgClone
                 : (ushort)(ItemIds.Vest1 + tier);
         }
 
+        private static GameObject ItemModel(VisualConfig cfg, ushort itemId)
+        {
+            switch (itemId)
+            {
+                case ItemIds.Bandage: return cfg.itemBandageModel;
+                case ItemIds.FirstAid: return cfg.itemMedBagModel;
+                case ItemIds.Ammo762:
+                case ItemIds.Ammo9: return cfg.itemAmmoBoxModel;
+                case ItemIds.Helmet1:
+                case ItemIds.Helmet2:
+                case ItemIds.Helmet3: return cfg.itemHelmetModel;
+                case ItemIds.Vest1:
+                case ItemIds.Vest2:
+                case ItemIds.Vest3: return cfg.itemVestModel;
+                case ItemIds.Backpack1:
+                case ItemIds.Backpack2:
+                case ItemIds.Backpack3: return cfg.itemBackpackModel;
+                default: return null;
+            }
+        }
+
         private void SpawnOne(Vector3 position, ushort itemId, int amount, uint lootId)
         {
             var go = new GameObject("Loot_" + ItemIds.None);
@@ -126,7 +169,15 @@ namespace PubgClone
 
             GameObject visual = null;
             var cfg = VisualConfig.Load();
-            if (cfg != null && cfg.lootBoxModel != null)
+            GameObject itemModel = cfg != null ? ItemModel(cfg, itemId) : null;
+            if (itemModel != null)
+            {
+                visual = Instantiate(itemModel, go.transform);
+                visual.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+                visual.transform.localRotation = Quaternion.Euler(0f, 25f, 0f);
+                visual.transform.localScale = Vector3.one;
+            }
+            else if (cfg != null && cfg.lootBoxModel != null)
             {
                 visual = Instantiate(cfg.lootBoxModel, go.transform);
                 visual.transform.localPosition = new Vector3(0f, 0.02f, 0f);
@@ -155,6 +206,10 @@ namespace PubgClone
             pickup.Amount = amount;
             pickup.LootId = lootId;
 
+            CatalogItem[lootId] = itemId;
+            CatalogAmount[lootId] = amount;
+            Active[lootId] = pickup;
+
             _spawned.Add(go);
         }
 
@@ -167,57 +222,6 @@ namespace PubgClone
             if (w1 != ItemIds.None) Instance.SpawnOne(position + Vector3.left * 0.7f, w1, 1, nextId++);
             if (ammo762 > 0) Instance.SpawnOne(position + Vector3.forward * 0.7f, ItemIds.Ammo762, Mathf.Min(60, ammo762), nextId++);
             if (ammo9 > 0) Instance.SpawnOne(position + Vector3.back * 0.7f, ItemIds.Ammo9, Mathf.Min(60, ammo9), nextId++);
-        }
-    }
-
-    /// <summary>Finds the closest crate in reach for the local player and takes it on Interact.</summary>
-    public class PlayerInteractor : MonoBehaviour
-    {
-        public const float Reach = 2.4f;
-        private PlayerInventory _inv;
-        private PlayerNet _net;
-        private LootPickup _nearest;
-
-        private void Awake()
-        {
-            _inv = GetComponent<PlayerInventory>();
-            _net = GetComponent<PlayerNet>();
-        }
-
-        private void Update()
-        {
-            if (_net == null || !_net.IsOwner || _net.IsBot.Value || !_net.IsAlive) return;
-
-            _nearest = FindNearest();
-            HudSignals.SetPrompt(_nearest != null ? "E / F: " + _nearest.Label : null);
-
-            if (_nearest != null && InputHub.InteractPressed)
-            {
-                if (!LootSpawner.IsTaken(_nearest.LootId))
-                {
-                    _inv.RequestPickup(_nearest.LootId, _nearest.ItemId, _nearest.Amount);
-                }
-                GameAudio.Ensure();
-                if (GameAudio.Instance != null) GameAudio.Instance.PlayPickup(_nearest.transform.position);
-                Destroy(_nearest.gameObject);
-                _nearest = null;
-                HudSignals.SetPrompt(null);
-            }
-        }
-
-        private LootPickup FindNearest()
-        {
-            var hits = Physics.OverlapSphere(transform.position + Vector3.up * 0.6f, Reach, GameInfo.MaskLoot, QueryTriggerInteraction.Collide);
-            LootPickup best = null;
-            float bestDist = float.MaxValue;
-            for (int i = 0; i < hits.Length; i++)
-            {
-                var p = hits[i].GetComponentInParent<LootPickup>();
-                if (p == null) continue;
-                float d = (p.transform.position - transform.position).sqrMagnitude;
-                if (d < bestDist) { bestDist = d; best = p; }
-            }
-            return best;
         }
     }
 }

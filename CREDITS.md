@@ -51,3 +51,25 @@ Dosyalar `Assets/Art/` altına iner. İndirme: `docs/asset-research/sketchfab_do
 | Props/c17_plane.glb | C17 Plane Game-Ready | HaVe | https://sketchfab.com/models/549bce95137c4304b771a2b046420c6f | CC-BY 4.0 |
 
 Lisans bilgisi indirme gününde Sketchfab sayfasından tekrar doğrulanmalıdır.
+
+## Ek Paketler (kullanici indirmeleri, Aralik 2026)
+
+| Klasor | Kaynak paket | Kullanildigi yer |
+|---|---|---|
+| Weapons/smg45 | fps-animated-smg.zip | weaponSmg9Model |
+| Weapons/ammo_box | handgun_ammo_box_remake.glb | itemAmmoBoxModel |
+| Props/bandage | bandage-game-ready.zip | itemBandageModel |
+| Props/paramedic_bag | the_paramadic_bag_with_substance_painter.glb | itemMedBagModel |
+| Props/backpack | military-tactical-backpack.zip | itemBackpackModel |
+| Props/tactical_vest | Tactical Vest.zip | itemVestModel |
+| Props/helmet | pubg-helmet.zip | itemHelmetModel |
+| Props/barrels | low-poly-closed-barrels.zip | barrelModel |
+| Props/tent | tent.zip (palatka.rar) | tentModel |
+| Props/watchtower | military_watchtower_1.glb | watchtowerModel |
+| Props/containers | container_pack.glb | containerModel |
+| Props/parachute | Parachute – with Opening Animation & Backpack.zip | parachuteModel |
+| Nature/lilac_bush | lilac-bush-pack-12-vars-lods-game-ready.zip | bushModel |
+| Nature/rocks | stylised-rocks-asset-pack.zip | rockModel |
+| Nature/trees | Low poly trees pack.zip (12 varyant) | treeModel |
+| Vehicles/cargo_aircraft | cargo-aircraft.zip | planeModel |
+| Vehicles/uaz | uaz-open.zip | vehicleUazModel |

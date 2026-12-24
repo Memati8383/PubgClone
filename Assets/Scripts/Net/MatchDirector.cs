@@ -60,6 +60,10 @@ namespace PubgClone
                 if (MatchLive.Value) MatchSeconds.Value += Time.deltaTime;
                 TickAirdropServer();
             }
+            else if (MatchLive.Value && (!_clientWorldBuilt || _clientWorldSeed != SeedValue.Value))
+            {
+                EnsureClientWorld();   // late joiner / seed arrived after MatchLive
+            }
             TickAirdropClient();
         }
 
@@ -103,10 +107,24 @@ namespace PubgClone
             Invoke(nameof(StartMatchFromBootstrap), 0.25f);
         }
 
+        private bool _clientWorldBuilt;
+        private int _clientWorldSeed = -1;
+
         private void OnMatchLiveChangedClient(bool previous, bool live)
         {
             if (!live || IsServer) return;
-            BuildWorldLocal(SeedValue.Value);
+            EnsureClientWorld();
+        }
+
+        private void EnsureClientWorld()
+        {
+            if (IsServer || !MatchLive.Value) return;
+            int seed = SeedValue.Value;
+            if (seed == 0) return;              // wait for the seed to replicate
+            if (_clientWorldBuilt && _clientWorldSeed == seed) return;
+            _clientWorldBuilt = true;
+            _clientWorldSeed = seed;
+            BuildWorldLocal(seed);
             StartCoroutine(PlaceLocalPlayerOnGround());
         }
 
@@ -175,16 +193,28 @@ namespace PubgClone
         public void RegisterPlayer(PlayerNet p)
         {
             if (!Players.Contains(p)) Players.Add(p);
-            _byId[(int)p.OwnerClientId] = p;
+            _byId[p.NetId] = p;   // every bot shares OwnerClientId 0; NetId is unique
             if (IsServer) AliveCount.Value = CountAlive();
         }
 
         public void UnregisterPlayer(PlayerNet p)
         {
             Players.Remove(p);
-            if (_byId.TryGetValue((int)p.OwnerClientId, out var cur) && cur == p) _byId.Remove((int)p.OwnerClientId);
+            if (_byId.TryGetValue(p.NetId, out var cur) && cur == p) _byId.Remove(p.NetId);
             if (LocalPlayer == p) LocalPlayer = null;
             if (IsServer) AliveCount.Value = CountAlive();
+            if (IsServer && MatchLive.Value) CheckMatchEndServer();
+        }
+
+        private void CheckMatchEndServer()
+        {
+            if (!MatchLive.Value || MatchOver.Value) return;
+            if (CountAlive() <= 1)
+            {
+                MatchOver.Value = true;
+                MatchLive.Value = false;
+                ClearAirdropServer();
+            }
         }
 
         public PlayerNet Find(int instigatorId)
@@ -193,6 +223,16 @@ namespace PubgClone
             for (int i = 0; i < Players.Count; i++)
             {
                 if (Players[i] != null && Players[i].NetId == instigatorId) return Players[i];
+            }
+            return null;
+        }
+
+        public PlayerNet FindByClient(ulong clientId)
+        {
+            for (int i = 0; i < Players.Count; i++)
+            {
+                var p = Players[i];
+                if (p != null && p.OwnerClientId == clientId && !p.IsBot.Value) return p;
             }
             return null;
         }
@@ -411,6 +451,7 @@ namespace PubgClone
         private void OpenAirdropServer(PlayerNet player)
         {
             if (!IsServer || !AirdropActive.Value || _airdropTaken) return;
+            if (_airdropFalling) return;   // crate must be on the ground before it can be opened
             if (player == null || !player.IsAlive || player.Inventory == null) return;
             if ((player.transform.position - AirdropPos.Value).sqrMagnitude > AirdropInteractRange * AirdropInteractRange) return;
 

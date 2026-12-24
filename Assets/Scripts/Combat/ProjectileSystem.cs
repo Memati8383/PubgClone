@@ -156,6 +156,23 @@ namespace PubgClone
                 var info = new DamageInfo(damage, b.OwnerId, hitbox.Zone, hit.point, b.Vel.normalized, b.WeaponId);
                 hitbox.Owner.RequestDamage(info);
                 ImpactFx(hit.point, hit.normal, true);
+
+                // Feedback only for the shooter's own hits.
+                var local = MatchDirector.Instance != null ? MatchDirector.Instance.LocalPlayer : null;
+                if (local != null && local.NetId == b.OwnerId)
+                {
+                    bool head = hitbox.Zone == HitZone.Head;
+                    bool armored = (hitbox.Zone == HitZone.Head && hitbox.Owner.HelmetTier.Value != ArmorTier.None)
+                        || (hitbox.Zone == HitZone.Torso && hitbox.Owner.VestTier.Value != ArmorTier.None);
+                    HudSignals.ConfirmHit(head);
+                    GameAudio.Ensure();
+                    if (GameAudio.Instance != null)
+                    {
+                        if (armored) GameAudio.Instance.PlayArmorHit(hit.point);
+                        else if (head) GameAudio.Instance.PlayHeadshot(hit.point);
+                        else GameAudio.Instance.PlayHitmarker();
+                    }
+                }
             }
             else
             {

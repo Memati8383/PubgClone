@@ -13,6 +13,17 @@ namespace PubgClone
         public GameObject weaponAr47Model, weaponSmg9Model, weaponBolt98Model, weaponPistolModel;
         public GameObject playerModel, botModel, lootBoxModel, containerModel;
 
+        // Loot item visuals (LootSpawner falls back to the crate when a slot is empty).
+        public GameObject itemBandageModel, itemAmmoBoxModel, itemMedBagModel;
+        public GameObject itemBackpackModel, itemVestModel, itemHelmetModel;
+
+        // World dressing props (IslandDressing falls back to merged primitives).
+        public GameObject tentModel, watchtowerModel, barrelModel, rockModel, bushModel, treeModel;
+        public GameObject treeModelB, treeModelC;
+
+        // Flight / vehicle.
+        public GameObject planeModel, vehicleUazModel, parachuteModel, seaModel;
+
         private static VisualConfig _cached;
 
         public static VisualConfig Load()

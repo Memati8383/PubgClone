@@ -28,7 +28,7 @@ namespace PubgClone
 
         private const int HeightmapResolution = 257;
         private const float TerrainHeight = 140f;
-        private const float SeaLevel = 3f;
+        public const float SeaLevel = 3f;
         private const float SpawnHeightAboveGround = 30f;
         private const float LootHeightAboveGround = 0.5f;
         private const float GoldenAngle = 2.39996323f;
@@ -112,7 +112,60 @@ namespace PubgClone
 
             PlaceBuildings(buildings, rng);
             PlacePoiPoints(rng);
+            MinimapPanel.InvalidateMap();
             IslandDressing.Build(_root, seed, Pois, SampleHeight);
+            VehicleUaz.SpawnAll(_root, Pois, SampleHeight);
+            CreateOcean();
+        }
+
+        /// <summary>Sea around the island: everything past the map edge is water.</summary>
+        private void CreateOcean()
+        {
+            var cfg = VisualConfig.Load();
+            if (cfg != null && cfg.seaModel != null)
+            {
+                // Sea part pack mesh: 4 x 2 units of wave surface, tiled out to a 9 km square.
+                var sea = Instantiate(cfg.seaModel, _root);
+                sea.name = "Ocean";
+                sea.transform.localPosition = new Vector3(-75000f, SeaLevel, 0f);
+                sea.transform.localRotation = Quaternion.identity;
+                sea.transform.localScale = new Vector3(75000f, 150f, 150000f);   // 300 km: edge lives past the far clip
+                sea.layer = GameInfo.LayerWorld;
+
+                // Flat safety slab under the wave mesh: no gap can ever show sky instead of water.
+                var slab = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                slab.name = "OceanSlab";
+                var slabCol = slab.GetComponent<Collider>();
+                if (slabCol != null) DestroyTracked(slabCol);
+                slab.transform.SetParent(_root, false);
+                slab.transform.localPosition = new Vector3(0f, SeaLevel - 0.6f, 0f);
+                slab.transform.localScale = new Vector3(40000f, 1f, 40000f);   // 400 km
+                slab.layer = GameInfo.LayerWorld;
+                var slabR = slab.GetComponent<Renderer>();
+                if (slabR != null)
+                {
+                    var seaR = sea.GetComponentInChildren<Renderer>();
+                    if (seaR != null && seaR.sharedMaterial != null) slabR.sharedMaterial = seaR.sharedMaterial;
+                    else slabR.sharedMaterial = MaterialCache.Get(new Color(0.08f, 0.26f, 0.38f));
+                    slabR.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
+                return;
+            }
+
+            var go = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            go.name = "Ocean";
+            var col = go.GetComponent<Collider>();
+            if (col != null) DestroyTracked(col);
+            go.transform.SetParent(_root, false);
+            go.transform.position = new Vector3(0f, SeaLevel, 0f);
+            go.transform.localScale = new Vector3(900f, 1f, 900f);   // 9 km across
+            go.layer = GameInfo.LayerWorld;
+            var renderer = go.GetComponent<Renderer>();
+            if (renderer != null)
+            {
+                renderer.sharedMaterial = MaterialCache.Get(new Color(0.055f, 0.20f, 0.30f));
+                renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
         }
 
         /// <summary>World-space Y of the terrain at (x, z); 0 when no terrain exists.</summary>
@@ -160,13 +213,13 @@ namespace PubgClone
         {
             PoiAnchor[] anchors = new PoiAnchor[]
             {
-                new PoiAnchor { Name = "Askeri Us", Position = new Vector2(-220f, -190f), Radius = 98f },
-                new PoiAnchor { Name = "Liman", Position = new Vector2(235f, -135f), Radius = 88f },
-                new PoiAnchor { Name = "Koy", Position = new Vector2(0f, 55f), Radius = 76f },
-                new PoiAnchor { Name = "Fabrika", Position = new Vector2(-195f, 205f), Radius = 86f },
-                new PoiAnchor { Name = "Tepe", Position = new Vector2(190f, 215f), Radius = 70f },
+                new PoiAnchor { Name = "Askeri Us", Position = new Vector2(-132f, -114f), Radius = 59f },
+                new PoiAnchor { Name = "Liman", Position = new Vector2(141f, -81f), Radius = 53f },
+                new PoiAnchor { Name = "Koy", Position = new Vector2(0f, 33f), Radius = 46f },
+                new PoiAnchor { Name = "Fabrika", Position = new Vector2(-117f, 123f), Radius = 52f },
+                new PoiAnchor { Name = "Tepe", Position = new Vector2(114f, 129f), Radius = 42f },
             };
-            const float MinPoiDistance = 180f;
+            const float MinPoiDistance = 108f;
             const float MapMargin = 40f;
             const float Jitter = 16f;
 
@@ -292,20 +345,11 @@ namespace PubgClone
 
         private static TerrainLayer CreateTerrainLayer()
         {
-            var tex = new Texture2D(16, 16, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, name = "TerrainGrass" };
-            var px = new Color[256];
-            for (int i = 0; i < 256; i++)
-            {
-                float n = Mathf.PerlinNoise((i % 16) * 0.37f, (i / 16) * 0.37f);
-                px[i] = Color.Lerp(new Color(0.20f, 0.30f, 0.14f), new Color(0.34f, 0.45f, 0.21f), n);
-            }
-            tex.SetPixels(px);
-            tex.Apply();
-
+            var tex = ProceduralTextures.Grass(512);
             return new TerrainLayer
             {
                 diffuseTexture = tex,
-                tileSize = new Vector2(14f, 14f),
+                tileSize = new Vector2(7f, 7f),
                 diffuseRemapMin = Vector4.zero,
                 diffuseRemapMax = Vector4.one,
             };
@@ -321,7 +365,7 @@ namespace PubgClone
             if (shader == null || !shader.isSupported) shader = Shader.Find("Nature/Terrain/Diffuse");
             if (shader == null || !shader.isSupported) return null;
             Material material = new Material(shader) { name = "IslandTerrain" };
-            Color tint = new Color(0.30f, 0.42f, 0.22f, 1f);
+            Color tint = Color.white;   // let the layer texture carry the colour
             if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", tint);
             if (material.HasProperty("_Color")) material.SetColor("_Color", tint);
             return material;

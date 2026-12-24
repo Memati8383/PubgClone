@@ -69,6 +69,13 @@ namespace PubgClone
                 if (_cam != null) _cam.AdsFovOverride = -1f;
                 return;
             }
+            // No shooting/reloading in the air or while downed.
+            if (_player.Deploy.Value != PlayerFlight.ModeGround || _player.Down.Value)
+            {
+                if (_cam != null) { _cam.IsAiming = false; _cam.AdsFovOverride = -1f; }
+                if (_motor != null) _motor.IsAds = false;
+                return;
+            }
 
             RefreshVisual();
 
@@ -113,6 +120,7 @@ namespace PubgClone
         {
             ushort id = _inv.ActiveWeaponId;
             if (id == _visualWeapon) return;
+            _reloadTimer = 0f;   // switching weapons cancels an in-flight reload
             _visualWeapon = id;
 
             if (_visual != null) Destroy(_visual);
@@ -224,11 +232,21 @@ namespace PubgClone
         {
             var go = new GameObject("Flash");
             go.transform.position = pos;
+            go.transform.rotation = Quaternion.LookRotation(_cam != null ? _cam.AimRotation * Vector3.forward : Vector3.forward);
+            go.transform.localScale = Vector3.one * 1.5f;
             var sr = go.AddComponent<SpriteRenderer>();
             sr.sprite = FlashSprite;
             sr.color = new Color(1f, 0.85f, 0.4f, 1f);
             sr.sortingOrder = 120;
-            Destroy(go, 0.04f);
+            var lgo = new GameObject("FlashLight");
+            lgo.transform.position = pos;
+            var l = lgo.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.range = 7f;
+            l.intensity = 3.2f;
+            l.color = new Color(1f, 0.8f, 0.45f);
+            Destroy(go, 0.05f);
+            Destroy(lgo, 0.05f);
         }
 
         private static Sprite _flashSprite;

@@ -6,12 +6,14 @@ namespace PubgClone
     /// The single place where the local player's frame runs in a fixed order: poll input, aim the
     /// camera, then move the body. One poll per frame, one order, no race between modules.
     /// </summary>
+    [DefaultExecutionOrder(-100)]   // Poll input before every other Update reads InputHub
     public class PlayerLocalDriver : MonoBehaviour
     {
         private PlayerNet _net;
         private PlayerMotor _motor;
         private PlayerCamera _cam;
         private CharacterVisual _visual;
+        private PlayerInventory _inv;
 
         private void Awake()
         {
@@ -19,6 +21,7 @@ namespace PubgClone
             _motor = GetComponent<PlayerMotor>();
             _cam = GetComponent<PlayerCamera>();
             _visual = GetComponent<CharacterVisual>();
+            _inv = GetComponent<PlayerInventory>();
         }
 
         private void Update()
@@ -45,14 +48,25 @@ namespace PubgClone
             }
 
             // While the flight system owns the body (plane, freefall, chute) the ground motor is out.
+            // The camera still gets look input so the player can steer the canopy.
             if (_net.Deploy.Value != PlayerFlight.ModeGround)
             {
-                if (_cam != null) _cam.Apply(_motor);
+                float airDt = Time.deltaTime;
+                if (_cam != null) _cam.Tick(airDt, _motor);
+                if (_cam != null) _motor.Yaw = _cam.YawDeg;
                 return;
             }
 
             float dt = Time.deltaTime;
             if (_cam != null) { _cam.Tick(dt, _motor); _motor.Yaw = _cam.YawDeg; }
+
+            // Heal button / H key: use the best available medicine.
+            if (InputHub.HealPressed && _inv != null)
+            {
+                if (_inv.FirstAids.Value > 0) _inv.UseMedServerRpc(true);
+                else if (_inv.Bandages.Value > 0) _inv.UseMedServerRpc(false);
+            }
+
             _motor.Tick(dt);
         }
     }

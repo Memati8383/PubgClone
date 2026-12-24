@@ -47,6 +47,7 @@ namespace PubgClone
         private static AudioClip _windClip;
         private static AudioClip _zoneHumClip;
         private static AudioClip _hitmarkerClip;
+        private static AudioClip _armorClip;
         private static AudioClip _headshotClip;
         private static AudioClip _killClip;
         private static AudioClip _parachuteClip;
@@ -173,6 +174,15 @@ namespace PubgClone
             PlayAt(pos, clip, 0.85f, Random.Range(0.97f, 1.03f));
         }
 
+        /// <summary>Short metallic ping when a round hits armour instead of flesh.</summary>
+        public void PlayArmorHit(Vector3 pos)
+        {
+            if (!_initialized) Init();
+            float gain = DistanceGain(pos, 0.9f);
+            if (gain <= 0f) return;
+            PlayAt(pos, _armorClip, gain, Random.Range(0.96f, 1.04f));
+        }
+
         public void PlayHitmarker()
         {
             if (!_initialized) Init();
@@ -225,7 +235,9 @@ namespace PubgClone
         public void PlayFootstep(Vector3 pos, float volume)
         {
             if (!_initialized) Init();
-            PlayAt(pos, _footstepClip, volume, Random.Range(0.92f, 1.08f));
+            float gain = DistanceGain(pos, volume);
+            if (gain <= 0f) return;
+            PlayAt(pos, _footstepClip, gain, Random.Range(0.92f, 1.08f));
         }
 
         public void PlayHit(Vector3 pos)
@@ -239,7 +251,7 @@ namespace PubgClone
         /// <summary>0 past 120 m, untouched under 60 m, linear down to 25% at 120 m.</summary>
         private float DistanceGain(Vector3 pos, float volume)
         {
-            if (_listenerTf == null)
+            if (_listenerTf == null || !_listenerTf.gameObject.activeInHierarchy)
             {
                 AudioListener listener = Object.FindAnyObjectByType<AudioListener>();
                 if (listener != null) _listenerTf = listener.transform;
@@ -400,6 +412,7 @@ namespace PubgClone
             _windClip = ResOrSynth("wind", BuildWind);
             _zoneHumClip = ResOrSynth("zone_hum", BuildZoneHum);
             _hitmarkerClip = ResOrSynth("hitmarker", BuildUi);
+            _armorClip = ResOrSynth("hit_armor", BuildArmor);
             _headshotClip = ResOrSynth("headshot", BuildHit);
             _killClip = ResOrSynth("kill_confirm", BuildHit);
             _parachuteClip = ResOrSynth("parachute", BuildFootstep);
@@ -463,6 +476,23 @@ namespace PubgClone
             Normalize(data, 0.80f);
             FadeEdges(data, 16, 128);
             return MakeClip("Footstep", data);
+        }
+
+        private static AudioClip BuildArmor()
+        {
+            int n = (int)(0.22f * SampleRate);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)SampleRate;
+                float ping = Mathf.Sin(2f * Mathf.PI * 2050f * t) * 0.65f
+                           + Mathf.Sin(2f * Mathf.PI * 3100f * t) * 0.35f
+                           + Mathf.Sin(2f * Mathf.PI * 1420f * t) * 0.40f;
+                data[i] = ping * Mathf.Exp(-t / 0.045f);
+            }
+            Normalize(data, 0.85f);
+            FadeEdges(data, 12, 200);
+            return MakeClip("ArmorHit", data);
         }
 
         private static AudioClip BuildHit()

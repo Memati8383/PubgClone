@@ -156,6 +156,9 @@ namespace PubgClone
 
             MakeButton("SettingsBtn", "AYARLAR", UIBuild.Surface, UIBuild.White, 18,
                 bl, bl, new Vector2(Margin, ySettings), new Vector2(130f, 52f), OnSettingsClicked, out _);
+
+            MakeButton("AutoTestBtn", "OTO TEST", UIBuild.Surface, UIBuild.White, 18,
+                bl, bl, new Vector2(Margin + 140f, ySettings), new Vector2(130f, 52f), OnAutoTestClicked, out _);
         }
 
         // ---- Top-right identity card ----------------------------------------------------
@@ -495,6 +498,14 @@ namespace PubgClone
         }
 
         // ---- Button actions -------------------------------------------------------------
+
+        private void OnAutoTestClicked()
+        {
+            NetBootstrap nb = NetBootstrap.Instance;
+            if (nb == null || nb.Busy) return;
+            SyncName();
+            PlayBot.Launch();
+        }
 
         private void OnFindMatchClicked()
         {

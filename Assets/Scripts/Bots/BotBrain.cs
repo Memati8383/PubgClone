@@ -78,6 +78,8 @@ namespace PubgClone
 
         private void Update()
         {
+            var md = MatchDirector.Instance;
+            if (md != null && md.MatchOver.Value) return;
             if (_net == null || !_net.IsServer) return;
             if (!_net.IsAlive) return;
 

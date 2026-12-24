@@ -22,6 +22,13 @@ namespace PubgClone
         private const int MapResolution = 96;
 
         private static Texture2D _mapTexture;
+
+        /// <summary>Drops the cached island texture so the next minimap build reads the new seed.</summary>
+        public static void InvalidateMap()
+        {
+            if (_mapTexture != null) { Object.Destroy(_mapTexture); _mapTexture = null; }
+            _poiBuilt = false;
+        }
         private static Texture2D _emptyTexture;
         private static Sprite _ringSprite;
         private static Sprite _arrowSprite;
@@ -52,7 +59,7 @@ namespace PubgClone
 
         private bool _visible = true;
         private bool _fullOpen;
-        private bool _poiBuilt;
+        private static bool _poiBuilt;
         private bool _fullPoiBuilt;
         private float _zoom = 1f;
         private float _nextRefresh;
@@ -393,6 +400,11 @@ namespace PubgClone
             for (int i = dots.Count - 1; i >= 0; i--)
             {
                 if (dots[i] == null) dots.RemoveAt(i);
+            }
+
+            for (int i = 0; i < dots.Count; i++)
+            {
+                if (dots[i] != null && !dots[i].gameObject.activeSelf) return dots[i];
             }
 
             Image dot = UIBuild.Img("TeamDot" + dots.Count, layer, new Color(0.25f, 0.95f, 0.35f, 1f));

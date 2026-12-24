@@ -186,38 +186,12 @@ namespace PubgClone
             parts.Add(roof);
             colliders.Add(roof);
 
-            // Simple colliders: full walls except the front, which is split around the door gap.
-            float midY = (wallBottom + wallTop) * 0.5f;
-            colliders.Add(new BoxPart
-            {
-                Center = new Vector3(0f, midY, z1 - WallThickness * 0.5f),
-                Size = new Vector3(width, wallHeight, WallThickness),
-            });
-            colliders.Add(new BoxPart
-            {
-                Center = new Vector3((x0 + xDoor0) * 0.5f, midY, zFront),
-                Size = new Vector3(xDoor0 - x0, wallHeight, WallThickness),
-            });
-            colliders.Add(new BoxPart
-            {
-                Center = new Vector3((xDoor1 + x1) * 0.5f, midY, zFront),
-                Size = new Vector3(x1 - xDoor1, wallHeight, WallThickness),
-            });
-            colliders.Add(new BoxPart
-            {
-                Center = new Vector3((xDoor0 + xDoor1) * 0.5f, (doorTop + wallTop) * 0.5f, zFront),
-                Size = new Vector3(xDoor1 - xDoor0, wallTop - doorTop, WallThickness),
-            });
-            colliders.Add(new BoxPart
-            {
-                Center = new Vector3(x1 - WallThickness * 0.5f, midY, 0f),
-                Size = new Vector3(WallThickness, wallHeight, sideLength),
-            });
-            colliders.Add(new BoxPart
-            {
-                Center = new Vector3(x0 + WallThickness * 0.5f, midY, 0f),
-                Size = new Vector3(WallThickness, wallHeight, sideLength),
-            });
+            // Colliders follow the same wall cut-outs (door + windows) so bullets/grenades
+            // pass through the openings the mesh actually shows.
+            AddWall(colliders, southOpenings, new Vector3(x0, 0f, z0 + WallThickness * 0.5f), true, width, WallThickness, wallBottom, wallTop);
+            AddWall(colliders, northOpenings, new Vector3(x0, 0f, z1 - WallThickness * 0.5f), true, width, WallThickness, wallBottom, wallTop);
+            AddWall(colliders, eastOpenings, new Vector3(x1 - WallThickness * 0.5f, 0f, z0 + WallThickness), false, sideLength, WallThickness, wallBottom, wallTop);
+            AddWall(colliders, westOpenings, new Vector3(x0 + WallThickness * 0.5f, 0f, z0 + WallThickness), false, sideLength, WallThickness, wallBottom, wallTop);
 
             Mesh mesh = BuildMesh(parts, kind);
             GameObject root = new GameObject("Building_" + kind);
@@ -335,10 +309,22 @@ namespace PubgClone
             if (shader == null || !shader.isSupported) shader = Shader.Find("Standard");
             if (shader == null || !shader.isSupported) shader = Shader.Find("Sprites/Default");
             if (shader == null) return null;
-            Material material = new Material(shader) { name = "BuildingBlockout" };
-            Color tint = new Color(0.62f, 0.60f, 0.56f, 1f);
+            Material material = new Material(shader) { name = "BuildingConcrete" };
+            Texture2D concrete = ProceduralTextures.Concrete(256);
+            if (material.HasProperty("_BaseMap"))
+            {
+                material.SetTexture("_BaseMap", concrete);
+                material.SetTextureScale("_BaseMap", new Vector2(2f, 2f));
+            }
+            if (material.HasProperty("_MainTex"))
+            {
+                material.SetTexture("_MainTex", concrete);
+                material.SetTextureScale("_MainTex", new Vector2(2f, 2f));
+            }
+            Color tint = Color.white;
             if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", tint);
             if (material.HasProperty("_Color")) material.SetColor("_Color", tint);
+            if (material.HasProperty("_Smoothness")) material.SetFloat("_Smoothness", 0.12f);
             _material = material;
             return _material;
         }

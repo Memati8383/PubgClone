@@ -7,6 +7,7 @@ namespace PubgClone
     {
         private PlayerNet _net;
         private GameObject _canopy;
+        private float _openT;      // 0 = packed, 1 = fully inflated
 
         private void Awake()
         {
@@ -19,7 +20,18 @@ namespace PubgClone
         {
             var root = new GameObject("Parachute");
             root.transform.SetParent(parent, false);
-            root.transform.localPosition = new Vector3(0f, 4.2f, 0f);
+            root.transform.localPosition = new Vector3(0f, 2.05f, 0f);
+
+            var cfg = VisualConfig.Load();
+            if (cfg != null && cfg.parachuteModel != null)
+            {
+                var model = Instantiate(cfg.parachuteModel, root.transform);
+                model.name = "CanopyModel";
+                model.transform.localPosition = Vector3.zero;
+                model.transform.localRotation = Quaternion.identity;
+                model.transform.localScale = Vector3.one * 0.45f;
+                return root;
+            }
 
             Material cloth = MaterialCache.Get(new Color(0.78f, 0.74f, 0.62f));
             Material lines = MaterialCache.Get(new Color(0.25f, 0.25f, 0.25f));
@@ -54,7 +66,21 @@ namespace PubgClone
         {
             if (_net == null || _canopy == null) return;
             bool on = _net.Deploy.Value == PlayerFlight.ModeChute;
-            if (_canopy.activeSelf != on) _canopy.SetActive(on);
+            if (_canopy.activeSelf != on)
+            {
+                _canopy.SetActive(on);
+                if (on) _openT = 0f;
+            }
+            if (!on) return;
+
+            // Canopy inflates over ~0.7 s instead of popping in at full size.
+            if (_openT < 1f)
+            {
+                _openT = Mathf.Min(1f, _openT + Time.deltaTime / 0.7f);
+                float e = 1f - Mathf.Pow(1f - _openT, 3f);
+                float s = Mathf.Lerp(0.18f, 1f, e);
+                _canopy.transform.localScale = new Vector3(s, s * Mathf.Lerp(0.35f, 1f, e), s);
+            }
         }
     }
 }

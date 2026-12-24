@@ -33,6 +33,8 @@ namespace PubgClone
         public void Bind(Camera cam)
         {
             Cam = cam;
+            // Scene camera shipped with a 900 m far clip, which cut the sea off before the horizon.
+            if (cam != null && cam.farClipPlane < 28000f) cam.farClipPlane = 30000f;
         }
 
         public void SetYaw(float yaw) => Yaw = yaw;
@@ -96,7 +98,7 @@ namespace PubgClone
 
             Vector3 back = -(aim * Vector3.forward);
             float allowed = _distance;
-            if (Physics.SphereCast(origin, 0.22f, back, out RaycastHit hit, _distance, GameInfo.ShotMask, QueryTriggerInteraction.Ignore))
+            if (Physics.SphereCast(origin, 0.22f, back, out RaycastHit hit, _distance, GameInfo.MaskWorld, QueryTriggerInteraction.Ignore))
             {
                 allowed = Mathf.Max(0.35f, hit.distance - 0.06f);
             }
@@ -111,7 +113,7 @@ namespace PubgClone
         {
             Vector3 pivot = transform.position + Vector3.up * (motor != null ? motor.EyeHeight : 1.6f);
             if (Cam == null) return pivot;
-            return FirstPerson ? Cam.transform.position + Cam.transform.forward * 0.25f : Cam.transform.position - Cam.transform.forward * 0.4f;
+            return FirstPerson ? Cam.transform.position + Cam.transform.forward * 0.25f : Cam.transform.position + Cam.transform.forward * 0.4f;
         }
     }
 }

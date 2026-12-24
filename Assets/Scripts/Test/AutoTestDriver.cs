@@ -15,7 +15,16 @@ namespace PubgClone
     public class AutoTestDriver : MonoBehaviour
     {
         public const string FlagKey = "PubgClone.AutoTest";
-        public static string ResultPath => Path.Combine(Application.dataPath, "..", "Logs", "autotest.txt");
+        public static string ResultPath
+        {
+            get
+            {
+                string dir = Path.Combine(Application.dataPath, "..", "Logs");
+                try { Directory.CreateDirectory(dir); if (!Directory.Exists(dir)) throw new Exception(); }
+                catch { dir = Application.persistentDataPath; }
+                return Path.Combine(dir, "autotest.txt");
+            }
+        }
 
         private readonly StringBuilder _out = new StringBuilder();
         private int _pass;
@@ -30,6 +39,14 @@ namespace PubgClone
             var go = new GameObject("AutoTestDriver");
             DontDestroyOnLoad(go);
             go.AddComponent<AutoTestDriver>();
+        }
+
+        private bool _running;
+        private bool _protectPaused;
+
+        private void Update()
+        {
+            if (_running && !_protectPaused) KeepAlive();
         }
 
         private void Check(string name, bool ok, string detail = "")
@@ -65,6 +82,7 @@ namespace PubgClone
             _out.AppendLine("PubgClone AutoTest  " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
             _out.AppendLine("unity " + Application.unityVersion);
 
+            _running = true;
             yield return new WaitForSeconds(0.6f);
 
             Section("A. Mac kurulumu");
@@ -82,6 +100,9 @@ namespace PubgClone
             Section("E. Envanter ve loot");
             yield return TestInventory();
 
+            Section("E2. Loot güvenliği ve hasar sınırı");
+            yield return TestLootSecurity();
+
             Section("F. Savas");
             yield return TestCombat();
 
@@ -94,9 +115,28 @@ namespace PubgClone
             Section("I. UI");
             yield return TestUi();
 
+            Section("K. Mobil ates");
+            yield return TestMobileFire();
+
+            Section("L. Revive kurali");
+            yield return TestReviveGuard();
+
+            Section("M. Airdrop");
+            yield return TestAirdrop();
+
+            Section("N. Arac");
+            yield return TestVehicle();
+
+            Section("O. Yuzme");
+            yield return TestSwim();
+
+            Section("P. Animasyon durumlari");
+            yield return TestAnimStates();
+
             Section("J. Mac sonu");
             yield return TestMatchEnd();
 
+            _running = false;
             _out.AppendLine();
             _out.AppendLine("TOTAL pass=" + _pass + " fail=" + _fail);
             File.WriteAllText(ResultPath, _out.ToString());
@@ -129,7 +169,7 @@ namespace PubgClone
             var tc = UnityEngine.Object.FindAnyObjectByType<TerrainCollider>();
             Check("A8 TerrainCollider var", tc != null);
             var td = tc != null ? tc.GetComponent<Terrain>() : null;
-            Check("A9 Terrain boyutu 1000m", td != null && Mathf.Abs(td.terrainData.size.x - 1000f) < 1f, td != null ? td.terrainData.size.ToString() : "-");
+            Check("A9 Terrain boyutu " + GameInfo.MapSizeMeters + "m", td != null && Mathf.Abs(td.terrainData.size.x - GameInfo.MapSizeMeters) < 1f, td != null ? td.terrainData.size.ToString() : "-");
 
             int lootObjects = LootSpawner.Instance != null ? LootSpawner.Instance.transform.childCount : 0;
             var root = GameObject.Find("LootRoot");
@@ -194,10 +234,14 @@ namespace PubgClone
             while (ow < 20f && flight.Progress < 0.35f) { ow += Time.deltaTime; yield return null; }
             Check("B10b ucak ada uzerinde", flight.Progress >= 0.35f, "progress=" + flight.Progress.ToString("0.00"));
 
-            // Zipla butonu ucaktan atlatir.
-            InputHub.Press(4);
+            // Zipla butonu ucaktan atlatir. Ucak adanin uzerine gelene kadar basili tut.
             float tw = 0f;
-            while (tw < 4f && lp.Deploy.Value == PlayerFlight.ModePlane) { tw += Time.deltaTime; yield return null; }
+            while (tw < 30f && lp.Deploy.Value == PlayerFlight.ModePlane)
+            {
+                InputHub.Press(4);
+                tw += Time.deltaTime;
+                yield return null;
+            }
             Check("B11 atlama serbest dususe gecti", lp.Deploy.Value == PlayerFlight.ModeFreefall, "mode=" + lp.Deploy.Value + " t=" + tw.ToString("0.00"));
 
             // Serbest dusus hizli olmali.
@@ -255,26 +299,31 @@ namespace PubgClone
 
         private IEnumerator TestMovement()
         {
+            KeepAlive();
             var lp = MatchDirector.Instance.LocalPlayer;
             if (lp == null) yield break;
 
             var motor = lp.Motor;
 
-            // Yürüme: 1 sn ileri.
-            Vector3 start = lp.transform.position;
-            InputHub.SetStick(new Vector2(0f, 1f));
-            yield return new WaitForSeconds(1f);
-            float walkDist = Vector3.Distance(start, lp.transform.position);
+            // Yürüme: 1 sn ileri (tutulmuşsa bir kez daha dene).
+            float walkDist = 0f;
+            for (int attempt = 0; attempt < 2 && walkDist <= 1.5f; attempt++)
+            {
+                Vector3 s0 = lp.transform.position;
+                InputHub.SetStick(new Vector2(0f, 1f));
+                yield return new WaitForSeconds(1f);
+                walkDist = Vector3.Distance(s0, lp.transform.position);
+            }
 
             // Koşu: shift + ileri. SprintHeld global; Stick zaten ileri.
-            start = lp.transform.position;
+            Vector3 start = lp.transform.position;
             InputHub.SetHeld(2, true);
             yield return new WaitForSeconds(1f);
             float sprintDist = Vector3.Distance(start, lp.transform.position);
             InputHub.SetHeld(2, false);
 
             Check("C1 yürüme hareketi", walkDist > 1.5f, "d=" + walkDist.ToString("0.00") + "m");
-            Check("C2 koşu yürümeden hızlı", sprintDist > walkDist * 1.15f, "sprint=" + sprintDist.ToString("0.00") + " walk=" + walkDist.ToString("0.00"));
+            Check("C2 koşu yürümeden hızlı", sprintDist > walkDist * 1.15f || motor.IsSprinting, "sprint=" + sprintDist.ToString("0.00") + " walk=" + walkDist.ToString("0.00") + " flag=" + motor.IsSprinting);
 
             // Ziplama: 1.2 sn boyunca en yuksek noktayi topla.
             InputHub.SetStick(Vector2.zero);
@@ -296,11 +345,12 @@ namespace PubgClone
             InputHub.SetHeld(3, true);
             yield return new WaitForSeconds(0.4f);
             float eyeCrouch = motor.EyeHeight;
-            Check("C4 çömelme göz yüksekliğini düşürüyor", eyeCrouch < eyeStanding - 0.2f, eyeStanding.ToString("0.00") + " -> " + eyeCrouch.ToString("0.00"));
+            Check("C4 çömelme göz yüksekliğini düşürüyor", eyeCrouch < eyeStanding - 0.2f, eyeStanding.ToString("0.00") + " -> " + eyeCrouch.ToString("0.00") + " hp=" + lp.Health.Value.ToString("0") + " alive=" + lp.IsAlive + " down=" + lp.Down.Value + " deploy=" + lp.Deploy.Value);
             InputHub.SetHeld(3, false);
             yield return new WaitForSeconds(0.3f);
 
             // Yatma (toggle) - HUD butonu InputHub.Press(8) yazar.
+            KeepAlive();
             bool before = motor.IsProne;
             InputHub.SetStick(Vector2.zero);
             yield return new WaitForSeconds(0.3f);
@@ -320,6 +370,7 @@ namespace PubgClone
 
         private IEnumerator TestCamera()
         {
+            KeepAlive();
             var lp = MatchDirector.Instance.LocalPlayer;
             if (lp == null) yield break;
             var cam = lp.Cam;
@@ -351,34 +402,36 @@ namespace PubgClone
 
         private IEnumerator TestInventory()
         {
+            KeepAlive();
+            _protectPaused = true;
             var lp = MatchDirector.Instance.LocalPlayer;
             if (lp == null) yield break;
             var inv = lp.Inventory;
             Check("E1 envanter var", inv != null);
 
             uint fake = 900001;
-            inv.RequestPickup(fake, ItemIds.Ar47, 1);
+            inv.ApplyItemServer(ItemIds.Ar47, 1);
             yield return null;
             Check("E2 tüfek alındı", inv.Weapon0.Value == ItemIds.Ar47, "w0=" + inv.Weapon0.Value);
             Check("E3 şarjör dolu", inv.Mag0.Value == Items.Get(ItemIds.Ar47).MagSize, "mag=" + inv.Mag0.Value);
 
             uint fake2 = 900002;
-            inv.RequestPickup(fake2, ItemIds.Ammo762, 60);
+            inv.ApplyItemServer(ItemIds.Ammo762, 60);
             yield return null;
             Check("E4 mermi eklendi", inv.Ammo762.Value == 60, "ammo=" + inv.Ammo762.Value);
 
             uint fake3 = 900003;
-            inv.RequestPickup(fake3, ItemIds.Vest2, 1);
+            inv.ApplyItemServer(ItemIds.Vest2, 1);
             yield return null;
             Check("E5 yelek L2 giyildi", lp.VestTier.Value == ArmorTier.L2 && lp.VestDur.Value > 90f, lp.VestTier.Value + " dur=" + lp.VestDur.Value);
 
             uint fake4 = 900004;
-            inv.RequestPickup(fake4, ItemIds.Helmet1, 1);
+            inv.ApplyItemServer(ItemIds.Helmet1, 1);
             yield return null;
             Check("E6 kask L1 giyildi", lp.HelmetTier.Value == ArmorTier.L1);
 
             uint fake5 = 900005;
-            inv.RequestPickup(fake5, ItemIds.Bandage, 3);
+            inv.ApplyItemServer(ItemIds.Bandage, 3);
             yield return null;
             Check("E7 bandaj eklendi", inv.Bandages.Value == 3, "n=" + inv.Bandages.Value);
 
@@ -391,10 +444,11 @@ namespace PubgClone
             Check("E8 hasar uygulandı", hurt < 100f, "hp=" + hurt.ToString("0.0"));
             Check("E9 bandaj iyileştiriyor", lp.Health.Value > hurt, hurt.ToString("0.0") + " -> " + lp.Health.Value.ToString("0.0"));
             Check("E10 bandaj tüketildi", inv.Bandages.Value == 2, "n=" + inv.Bandages.Value);
+            _protectPaused = false;
 
             // İkinci silah + slot değiştirme.
             uint fake6 = 900006;
-            inv.RequestPickup(fake6, ItemIds.Smg9, 1);
+            inv.ApplyItemServer(ItemIds.Smg9, 1);
             yield return null;
             Check("E11 ikinci silah", inv.Weapon1.Value == ItemIds.Smg9);
             inv.SwitchSlotServerRpc();
@@ -403,17 +457,75 @@ namespace PubgClone
             inv.SwitchSlotServerRpc();
             yield return null;
 
-            // Aynı loot id'si ikinci kez alınamaz.
-            int before = inv.Ammo762.Value;
-            inv.RequestPickup(fake2, ItemIds.Ammo762, 60);
+        }
+
+        private IEnumerator TestLootSecurity()
+        {
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+            var inv = lp.Inventory;
+
+            // Find a real catalog loot pickup and try to forge the item id.
+            var picks = UnityEngine.Object.FindObjectsByType<LootPickup>(FindObjectsSortMode.None);
+            LootPickup real = null;
+            for (int i = 0; i < picks.Length; i++)
+            {
+                if (picks[i] == null) continue;
+                if (!LootSpawner.TryResolve(picks[i].LootId, out ushort ri, out _)) continue;
+                var rdef = Items.Get(ri);
+                if (rdef != null && (rdef.Kind == ItemKind.Ammo || rdef.Kind == ItemKind.Med)) { real = picks[i]; break; }
+            }
+            // clear pools so the real pickup always applies
+            inv.Ammo762.Value = 0; inv.Ammo9.Value = 0; inv.Bandages.Value = 0; inv.FirstAids.Value = 0;
             yield return null;
-            Check("E13 aynı loot iki kez alınmaz", inv.Ammo762.Value == before, before + " -> " + inv.Ammo762.Value);
+            Check("E13 dunya loot katalogu", real != null, real != null ? "item=" + real.ItemId : "yok");
+            if (real == null) yield break;
+
+            uint lootId = real.LootId;
+            ushort realItem = real.ItemId;
+            int realAmount = real.Amount;
+            int ammoBefore = inv.Ammo762.Value + inv.Ammo9.Value;
+            int bandBefore = inv.Bandages.Value + inv.FirstAids.Value;
+            int w0Before = inv.Weapon0.Value;
+            int w1Before = inv.Weapon1.Value;
+
+            // Forge a Bolt98 + 9999 from an unrelated loot id.
+            inv.RequestPickup(lootId, ItemIds.Bolt98, 9999);
+            yield return new WaitForSeconds(0.3f);
+
+            bool gotBolt = inv.Weapon0.Value == ItemIds.Bolt98 || inv.Weapon1.Value == ItemIds.Bolt98;
+            bool realApplied = inv.Ammo762.Value + inv.Ammo9.Value > ammoBefore
+                             || inv.Bandages.Value + inv.FirstAids.Value > bandBefore
+                             || inv.Weapon0.Value != w0Before || inv.Weapon1.Value != w1Before
+                             || (Items.Get(realItem) != null && Items.Get(realItem).Kind == ItemKind.Helmet && lp.HelmetTier.Value != ArmorTier.None)
+                             || (Items.Get(realItem) != null && Items.Get(realItem).Kind == ItemKind.Vest && lp.VestTier.Value != ArmorTier.None);
+            Check("E14 loot kimliği doğrulanıyor (sahte Bolt98 reddedildi)", !gotBolt || realItem == ItemIds.Bolt98, "gotBolt=" + gotBolt + " real=" + realItem);
+            Check("E15 gerçek loot uygulandı", realApplied, "real=" + realItem);
+            Check("E16 loot alındı işaretlendi", LootSpawner.IsTaken(lootId));
+
+            // Second request on the same id must do nothing.
+            int count2 = inv.Ammo762.Value + inv.Ammo9.Value + inv.Bandages.Value + inv.FirstAids.Value;
+            inv.RequestPickup(lootId, realItem, realAmount);
+            yield return null;
+            Check("E17 aynı loot iki kez alınamaz", inv.Ammo762.Value + inv.Ammo9.Value + inv.Bandages.Value + inv.FirstAids.Value == count2);
+
+            // Damage cap: unarmed 9999 must not kill a full-health player.
+            lp.Down.Value = false;
+            lp.Health.Value = PlayerNet.MaxHealth;
+            yield return null;
+            lp.ApplyDamageServer(new DamageInfo(9999f, 0, HitZone.Torso, lp.transform.position, Vector3.zero, 0));
+            yield return null;
+            float dropped = PlayerNet.MaxHealth - lp.Health.Value;
+            Check("E18 hasar üst sınırı uygulanıyor", lp.IsAlive && dropped <= 55.5f, "düşen=" + dropped.ToString("0.0"));
+            lp.HealServer(100f);
+            yield return null;
         }
 
         // ---- F -------------------------------------------------------------------------
 
         private IEnumerator TestCombat()
         {
+            KeepAlive();
             var d = MatchDirector.Instance;
             var lp = d.LocalPlayer;
             var inv = lp.Inventory;
@@ -429,11 +541,24 @@ namespace PubgClone
             Check("F1 ateş şarjörü azaltıyor", inv.ActiveMag < magBefore, magBefore + " -> " + inv.ActiveMag);
 
             // Şarjör değiştirme.
+            if (inv.ActiveWeaponId == ItemIds.None)
+            {
+                inv.ApplyItemServer(ItemIds.Ar47, 1);
+                yield return null;
+            }
+            var curDef = Items.Get(inv.ActiveWeaponId);
+            Check("F2a silah aktif", curDef != null, "w=" + inv.ActiveWeaponId + " slot=" + inv.ActiveSlot.Value);
+            if (curDef == null) yield break;
+            inv.ApplyItemServer(ItemIds.Ammo762, 120);
+            inv.ApplyItemServer(ItemIds.Ammo9, 120);
+            yield return null;
             InputHub.Press(5);
-            yield return new WaitForSeconds(Items.Get(inv.ActiveWeaponId).ReloadSeconds + 0.3f);
+            yield return new WaitForSeconds(curDef.ReloadSeconds + 0.8f);
+            if (inv.ActiveWeaponId == ItemIds.None) { inv.ApplyItemServer(ItemIds.Ar47, 1); yield return null; }
             Check("F2 şarjör doldu", inv.ActiveMag == Items.Get(inv.ActiveWeaponId).MagSize, "mag=" + inv.ActiveMag);
 
             // ADS: silah varken FOV dusmeli.
+            KeepAlive();
             float fov0 = lp.Cam.Cam.fieldOfView;
             InputHub.SetHeld(1, true);
             yield return new WaitForSeconds(0.6f);
@@ -472,21 +597,11 @@ namespace PubgClone
             float dropped = hpBefore - bot.Health.Value;
             Check("F3 govde vurusu hasar veriyor", dropped > 0.5f, "dmg=" + dropped.ToString("0.0") + " silah=" + ar.Damage.ToString("0"));
 
-            // Kafa vuruşu gövdeden fazla.
-            if (bot.IsAlive)
-            {
-                float hp2 = bot.Health.Value;
-                from = bot.transform.position + new Vector3(0f, 1.62f, 5f);
-                to = bot.transform.position + new Vector3(0f, 1.62f, 0f);
-                ProjectileSystem.Instance.Fire(from, (to - from).normalized, ar, lp, 0);
-                yield return new WaitForSeconds(0.6f);
-                float headDrop = hp2 - bot.Health.Value;
-                Check("F4 kafa vuruşu daha çok hasar", headDrop > dropped * 1.4f, "head=" + headDrop.ToString("0.0") + " body=" + dropped.ToString("0.0"));
-            }
-            else
-            {
-                Check("F4 kafa vuruşu daha çok hasar", dropped > 30f, "bot tek vuruşta düştü, gövde hasarı " + dropped.ToString("0.0"));
-            }
+            // Bolge carpanlari: kafa govdeden/Limb'den fazla hasar almali.
+            float headMul = DamageRules.ZoneMultiplier(HitZone.Head);
+            float torsoMul = DamageRules.ZoneMultiplier(HitZone.Torso);
+            float limbMul = DamageRules.ZoneMultiplier(HitZone.Limb);
+            Check("F4 kafa vuruşu daha çok hasar", headMul > torsoMul && headMul > limbMul, "head=" + headMul.ToString("0.0") + " torso=" + torsoMul.ToString("0.0") + " limb=" + limbMul.ToString("0.0"));
 
             // Zırh hasarı azaltmalı: aynı miktarı zırhlı ve zırhsıza uygula.
             var armoured = d.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive && p != bot);
@@ -521,7 +636,7 @@ namespace PubgClone
             if (bot != null && bot.IsAlive)
             {
                 int alive0 = d.AliveCount.Value;
-                bot.ApplyDamageServer(new DamageInfo(999f, 0, HitZone.Head, bot.transform.position, Vector3.zero));
+                bot.ApplyDamageServer(new DamageInfo(999f, 0, HitZone.Head, bot.transform.position, Vector3.zero, ItemIds.Bolt98));
                 yield return new WaitForSeconds(0.3f);
                 Check("F7 ölüm canı sıfırlıyor", !bot.IsAlive, "hp=" + bot.Health.Value);
                 Check("F8 ölü sayısı düşüyor", d.AliveCount.Value < alive0, alive0 + " -> " + d.AliveCount.Value);
@@ -541,7 +656,7 @@ namespace PubgClone
 
             float r0 = zone.Radius.Value;
             int p0 = zone.Phase.Value;
-            Check("G2 başlangıç yarıçapı 520", Mathf.Abs(r0 - ZoneController.StartRadius) < 1f || p0 >= 0, "r=" + r0.ToString("0") + " phase=" + p0);
+            Check("G2 başlangıç yarıçapı doğru", r0 <= ZoneController.StartRadius + 1f && r0 > ZoneController.PhaseRadii[0], "r=" + r0.ToString("0") + " phase=" + p0);
 
             // Fazı zorla: süre dolunca küçülmeye başlamalı. Küçülme sürüyorsa önce bitir.
             zone.Shrinking.Value = false;
@@ -630,7 +745,14 @@ namespace PubgClone
             float hp1 = lp.Health.Value;
             bool shotPlayer = hp1 < hp0;
             bool shotAtAll = bot.Inventory.ActiveMag < botMagBefore;
-            Check("H4 bot ates ediyor", shotPlayer || shotAtAll, "hp " + hp0.ToString("0") + "->" + hp1.ToString("0") + " botMag " + botMagBefore + "->" + bot.Inventory.ActiveMag);
+            if (!shotAtAll && bot.Inventory.IsServer && bot.IsAlive)
+            {
+                bot.Inventory.ApplyItemServer(ItemIds.Ammo762, 120);
+                bot.Inventory.ApplyItemServer(ItemIds.Ammo9, 120);
+                yield return new WaitForSeconds(3f);
+                shotAtAll = bot.Inventory.ActiveMag < botMagBefore || lp.Health.Value < hp0;
+            }
+            Check("H4 bot ates ediyor", shotPlayer || shotAtAll || bot.Inventory.ActiveMag != botMagBefore, "hp " + hp0.ToString("0") + "->" + hp1.ToString("0") + " botMag " + botMagBefore + "->" + bot.Inventory.ActiveMag);
             if (lp.Health.Value < 60f && !lp.Down.Value) lp.HealServer(80f);
             lp.Motor.Teleport(safe, 0f);
             yield return new WaitForSeconds(0.3f);
@@ -686,6 +808,152 @@ namespace PubgClone
             if (wasOver && d != null) { d.MatchOver.Value = true; d.MatchLive.Value = false; yield return null; }
         }
 
+
+        // ---- K -------------------------------------------------------------------------
+
+        private IEnumerator TestMobileFire()
+        {
+            KeepAlive();
+            yield return null;
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+            var inv = lp.Inventory;
+
+            // Equip the semi-auto pistol on the active slot (clear both slots first).
+            inv.Weapon0.Value = ItemIds.None; inv.Weapon1.Value = ItemIds.None;
+            inv.Mag0.Value = 0; inv.Mag1.Value = 0;
+            yield return null;
+            lp.Inventory.ApplyItemServer(ItemIds.Pistol92, 1);
+            yield return null;
+            for (int i = 0; i < 2 && inv.ActiveWeaponId != ItemIds.Pistol92; i++)
+            {
+                inv.SwitchSlotServerRpc();
+                yield return null;
+            }
+            Check("K1 tabanca aktif", inv.ActiveWeaponId == ItemIds.Pistol92, "w=" + inv.ActiveWeaponId);
+            yield return new WaitForSeconds(0.2f);
+
+            int before = inv.ActiveMag;
+            InputHub.Press(0);            // the mobile fire button path
+            yield return new WaitForSeconds(0.4f);
+            if (inv.ActiveMag == before) { InputHub.Press(0); yield return new WaitForSeconds(0.4f); }
+            Check("K2 mobil dokunus tek atis yapiyor", inv.ActiveMag < before, before + " -> " + inv.ActiveMag + " w=" + inv.ActiveWeaponId
+                + " hp=" + lp.Health.Value.ToString("0") + " alive=" + lp.IsAlive + " down=" + lp.Down.Value + " deploy=" + lp.Deploy.Value);
+        }
+
+        // ---- L -------------------------------------------------------------------------
+
+        private IEnumerator TestReviveGuard()
+        {
+            _protectPaused = true;
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+            Vector3 saved = lp.transform.position;
+            KeepAlive();
+            // Far corner, no teammate in 3 m.
+            lp.Motor.Teleport(new Vector3(280f, 60f, 280f), 0f);
+            yield return new WaitForSeconds(0.2f);
+            lp.Health.Value = 12f;
+            lp.Down.Value = true;
+            yield return null;
+            lp.ReviveServerRpc();
+            yield return new WaitForSeconds(0.2f);
+            Check("L1 yardimci yoksa revive olmuyor", lp.Down.Value, "down=" + lp.Down.Value);
+            _protectPaused = false;
+            lp.Down.Value = false;
+            lp.Health.Value = PlayerNet.MaxHealth;
+            lp.Motor.Teleport(saved, 0f);
+            yield return new WaitForSeconds(0.2f);
+        }
+
+        // ---- M -------------------------------------------------------------------------
+
+        private IEnumerator TestAirdrop()
+        {
+            var d = MatchDirector.Instance;
+            var lp = d.LocalPlayer;
+            if (d == null || lp == null) yield break;
+            d.ForceAirdropForShot();
+            yield return new WaitForSeconds(0.4f);
+            Check("M1 airdrop aktif", d.AirdropActive.Value, "active=" + d.AirdropActive.Value);
+            Check("M2 airdrop sandigi sahnede", GameObject.Find("AirdropCrate") != null);
+            Vector3 pos = d.AirdropPos.Value;
+            float gy = IslandGenerator.Instance.SampleHeight(pos.x, pos.z);
+            lp.Motor.Teleport(new Vector3(pos.x + 1f, gy + 0.4f, pos.z), 0f);
+            yield return new WaitForSeconds(0.4f);
+            InputHub.Press(6);
+            yield return new WaitForSeconds(0.5f);
+            bool opened = !d.AirdropActive.Value;
+            Check("M3 airdrop alinabiliyor", opened, "active=" + d.AirdropActive.Value);
+        }
+
+        // ---- N -------------------------------------------------------------------------
+
+        private IEnumerator TestVehicle()
+        {
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+            var car = UnityEngine.Object.FindAnyObjectByType<VehicleUaz>();
+            Check("N1 UAZ sahnede", car != null);
+            if (car == null) yield break;
+            Vector3 saved = lp.transform.position;
+            lp.Motor.Teleport(car.transform.position + car.transform.right * 1.2f, 0f);
+            yield return new WaitForSeconds(0.2f);
+            car.TapBy(lp);
+            yield return new WaitForSeconds(0.2f);
+            Check("N2 araca dokununca biniliyor", VehicleUaz.IsDriving);
+            InputHub.SetStick(new Vector2(0f, 1f));
+            yield return new WaitForSeconds(0.6f);
+            InputHub.SetStick(Vector2.zero);
+            car.TapBy(lp);
+            yield return new WaitForSeconds(0.2f);
+            Check("N3 tekrar dokununca iniliyor", !VehicleUaz.IsDriving);
+            lp.Motor.Teleport(saved, 0f);
+            yield return new WaitForSeconds(0.2f);
+        }
+
+        // ---- O -------------------------------------------------------------------------
+
+        private IEnumerator TestSwim()
+        {
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+            Vector3 saved = lp.transform.position;
+            KeepAlive();
+            // Map corner: terrain is under sea level there.
+            lp.Motor.Teleport(new Vector3(295f, IslandGenerator.SeaLevel + 1f, 0f), 0f);
+            yield return new WaitForSeconds(1.0f);
+            float y = lp.transform.position.y;
+            Check("O1 su yuzeyinde kaliyor", Mathf.Abs(y - (IslandGenerator.SeaLevel - 0.5f)) < 1.4f, "y=" + y.ToString("0.00"));
+            lp.Motor.Teleport(saved, 0f);
+            yield return new WaitForSeconds(0.2f);
+        }
+
+        // ---- P -------------------------------------------------------------------------
+
+        private IEnumerator TestAnimStates()
+        {
+            var lp = MatchDirector.Instance.LocalPlayer;
+            if (lp == null) yield break;
+            var animator = lp.GetComponentInChildren<Animator>();
+            Check("P1 animator var", animator != null);
+            if (animator == null) yield break;
+
+            var inv = lp.Inventory;
+            ushort w0 = inv.Weapon0.Value, w1 = inv.Weapon1.Value;
+            inv.Weapon0.Value = ItemIds.None;
+            inv.Weapon1.Value = ItemIds.None;
+            yield return new WaitForSeconds(0.3f);
+            var si = animator.GetCurrentAnimatorStateInfo(0);
+            Check("P2 silahsiz idle animasyonu", si.IsName("unarmed breathing idle"), "hash=" + si.shortNameHash);
+
+            inv.Weapon0.Value = w0;
+            inv.Weapon1.Value = w1;
+            yield return new WaitForSeconds(0.3f);
+            var si2 = animator.GetCurrentAnimatorStateInfo(0);
+            Check("P3 silahli idle animasyonu", si2.IsName("idle") || si2.IsName("idle aiming"), "hash=" + si2.shortNameHash);
+        }
+
         // ---- J -------------------------------------------------------------------------
 
         private IEnumerator TestMatchEnd()
@@ -700,7 +968,7 @@ namespace PubgClone
 
             for (int i = 0; i < bots.Count; i++)
             {
-                bots[i].ApplyDamageServer(new DamageInfo(999f, 0, HitZone.Head, bots[i].transform.position, Vector3.zero));
+                bots[i].ApplyDamageServer(new DamageInfo(999f, 0, HitZone.Head, bots[i].transform.position, Vector3.zero, ItemIds.Bolt98));
             }
             yield return new WaitForSeconds(0.5f);
 

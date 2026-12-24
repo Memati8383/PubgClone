@@ -20,7 +20,8 @@ namespace PubgClone
 
         private static readonly Color SlotActive = UIBuild.AccentDim;
         private static readonly Color SlotInactive = new Color(1f, 1f, 1f, 0.04f);
-        private static readonly Color VignetteColor = new Color(0.85f, 0.05f, 0.05f, 0.38f);
+        private static readonly Color VignetteColor = new Color(0.20f, 0.45f, 1.0f, 0.40f);
+        private static readonly Color ZoneTintColor = new Color(0.15f, 0.35f, 0.95f, 0.10f);
 
         private Text _aliveText;
         private Text _zoneText;
@@ -46,6 +47,7 @@ namespace PubgClone
         private bool _toastOn;
 
         private Image[] _vignette;
+        private Image _zoneTint;
         private bool _vignetteOn;
         private MinimapPanel _minimap;
         private GameObject _scopeRoot;
@@ -73,6 +75,15 @@ namespace PubgClone
 
         private bool _subscribed;
 
+        // Combat feedback: damage direction chevron and hit marker cross.
+        private Image _dmgArrow;
+        private float _dmgUntil;
+        private float _dmgAngle;
+        private GameObject _hitRoot;
+        private Image[] _hitBars;
+        private float _hitUntil;
+        private float _hitHead;
+
         public override void Build(RectTransform parent)
         {
             Root = UIBuild.Node("HudPanel", parent);
@@ -89,6 +100,61 @@ namespace PubgClone
             BuildScoreboard();
             _minimap = MinimapPanel.Create(Root);
             BuildScopeCrosshair();
+            BuildCombatFx();
+        }
+
+        private void BuildCombatFx()
+        {
+            // Damage direction chevron: a red bar orbiting the screen centre toward the attacker.
+            var arrow = UIBuild.Img("DamageArrow", Root, new Color(0.95f, 0.15f, 0.12f, 0.9f));
+            arrow.sprite = UIBuild.RoundedSprite;
+            arrow.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+            arrow.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+            arrow.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+            arrow.rectTransform.sizeDelta = new Vector2(180f, 16f);
+            arrow.rectTransform.anchoredPosition = new Vector2(0f, 250f);
+            arrow.raycastTarget = false;
+            arrow.enabled = false;
+            _dmgArrow = arrow;
+
+            // Hit marker: four short diagonal bars forming an X at the crosshair.
+            var hit = UIBuild.Node("HitMarker", Root);
+            UIBuild.Place(hit, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(70f, 70f));
+            _hitRoot = hit.gameObject;
+            _hitBars = new Image[4];
+            for (int i = 0; i < 4; i++)
+            {
+                var bar = UIBuild.Img("HitBar" + i, hit, Color.white);
+                bar.rectTransform.anchorMin = new Vector2(0.5f, 0.5f);
+                bar.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+                bar.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+                bar.rectTransform.sizeDelta = new Vector2(3f, 18f);
+                float sx = (i % 2 == 0) ? 1f : -1f;
+                float sy = (i < 2) ? 1f : -1f;
+                bar.rectTransform.anchoredPosition = new Vector2(sx * 14f, sy * 14f);
+                bar.rectTransform.localRotation = Quaternion.Euler(0f, 0f, sx * sy * -45f);
+                bar.raycastTarget = false;
+                _hitBars[i] = bar;
+            }
+            _hitRoot.SetActive(false);
+        }
+
+        private void OnDamageFrom(float angleDeg)
+        {
+            if (float.IsNaN(angleDeg) || _dmgArrow == null) return;
+            _dmgAngle = angleDeg;
+            _dmgUntil = Time.unscaledTime + 1.1f;
+            _dmgArrow.enabled = true;
+        }
+
+        private void OnHitMarker(bool headshot)
+        {
+            if (_hitRoot == null) return;
+            _hitUntil = Time.unscaledTime + 0.14f;
+            _hitHead = headshot ? 1f : 0f;
+            _hitRoot.SetActive(true);
+            Color c = headshot ? new Color(0.95f, 0.3f, 0.2f, 1f) : Color.white;
+            for (int i = 0; i < _hitBars.Length; i++) _hitBars[i].color = c;
         }
 
         private void BuildScopeCrosshair()
@@ -121,8 +187,9 @@ namespace PubgClone
         private void BuildPerfPanel()
         {
             Image panel = UIBuild.Img("PerfPanel", Root, UIBuild.PanelBg);
-            UIBuild.Place(panel.rectTransform, new Vector2(1f, 1f), new Vector2(1f, 1f),
-                new Vector2(-24f, -20f), new Vector2(168f, 84f));
+            // Top-left, tucked beside the minimap: clear of the right button column.
+            UIBuild.Place(panel.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(272f, -20f), new Vector2(168f, 84f));
             _perfRoot = panel.gameObject;
             Transform t = panel.transform;
             Vector2 tl = new Vector2(0f, 1f);
@@ -227,29 +294,39 @@ namespace PubgClone
             top.rectTransform.anchorMin = new Vector2(0f, 1f);
             top.rectTransform.anchorMax = new Vector2(1f, 1f);
             top.rectTransform.pivot = new Vector2(0.5f, 1f);
-            top.rectTransform.sizeDelta = new Vector2(0f, 120f);
+            top.rectTransform.sizeDelta = new Vector2(0f, 170f);
             top.rectTransform.anchoredPosition = Vector2.zero;
 
             Image bottom = UIBuild.Img("VignetteBottom", Root, VignetteColor);
             bottom.rectTransform.anchorMin = new Vector2(0f, 0f);
             bottom.rectTransform.anchorMax = new Vector2(1f, 0f);
             bottom.rectTransform.pivot = new Vector2(0.5f, 0f);
-            bottom.rectTransform.sizeDelta = new Vector2(0f, 120f);
+            bottom.rectTransform.sizeDelta = new Vector2(0f, 170f);
             bottom.rectTransform.anchoredPosition = Vector2.zero;
 
             Image left = UIBuild.Img("VignetteLeft", Root, VignetteColor);
             left.rectTransform.anchorMin = new Vector2(0f, 0f);
             left.rectTransform.anchorMax = new Vector2(0f, 1f);
             left.rectTransform.pivot = new Vector2(0f, 0.5f);
-            left.rectTransform.sizeDelta = new Vector2(120f, 0f);
+            left.rectTransform.sizeDelta = new Vector2(170f, 0f);
             left.rectTransform.anchoredPosition = Vector2.zero;
 
             Image right = UIBuild.Img("VignetteRight", Root, VignetteColor);
             right.rectTransform.anchorMin = new Vector2(1f, 0f);
             right.rectTransform.anchorMax = new Vector2(1f, 1f);
             right.rectTransform.pivot = new Vector2(1f, 0.5f);
-            right.rectTransform.sizeDelta = new Vector2(120f, 0f);
+            right.rectTransform.sizeDelta = new Vector2(170f, 0f);
             right.rectTransform.anchoredPosition = Vector2.zero;
+
+            // Full-screen blue wash behind the edges: pulses while the blue zone is hurting us.
+            Image tint = UIBuild.Img("ZoneTint", Root, ZoneTintColor);
+            tint.rectTransform.anchorMin = Vector2.zero;
+            tint.rectTransform.anchorMax = Vector2.one;
+            tint.rectTransform.offsetMin = Vector2.zero;
+            tint.rectTransform.offsetMax = Vector2.zero;
+            tint.raycastTarget = false;
+            tint.enabled = false;
+            _zoneTint = tint;
 
             _vignette[0] = top;
             _vignette[1] = bottom;
@@ -319,12 +396,12 @@ namespace PubgClone
         private void BuildKillFeed()
         {
             RectTransform holder = UIBuild.Node("KillFeed", Root);
-            UIBuild.Place(holder, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-24f, -112f), new Vector2(560f, 190f));
-            Vector2 tr = new Vector2(1f, 1f);
+            UIBuild.Place(holder, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(36f, -270f), new Vector2(560f, 190f));
+            Vector2 tl = new Vector2(0f, 1f);
             for (int i = 0; i < FeedLineCount; i++)
             {
-                Text line = UIBuild.Label("Feed" + i, holder, "", 24, UIBuild.White, TextAnchor.MiddleRight);
-                UIBuild.Place(line.rectTransform, tr, tr, new Vector2(0f, -i * 34f), new Vector2(560f, 32f));
+                Text line = UIBuild.Label("Feed" + i, holder, "", 22, UIBuild.White, TextAnchor.MiddleLeft);
+                UIBuild.Place(line.rectTransform, tl, tl, new Vector2(0f, -i * 32f), new Vector2(560f, 30f));
                 _feedLines[i] = line;
                 _feedUntil[i] = 0f;
             }
@@ -356,6 +433,8 @@ namespace PubgClone
                 HudSignals.PromptChanged += OnPrompt;
                 HudSignals.Toast += OnToast;
                 HudSignals.KillFeed += OnKillFeed;
+                HudSignals.DamageFrom += OnDamageFrom;
+                HudSignals.HitMarker += OnHitMarker;
                 _subscribed = true;
             }
 
@@ -410,6 +489,8 @@ namespace PubgClone
             HudSignals.PromptChanged -= OnPrompt;
             HudSignals.Toast -= OnToast;
             HudSignals.KillFeed -= OnKillFeed;
+            HudSignals.DamageFrom -= OnDamageFrom;
+            HudSignals.HitMarker -= OnHitMarker;
             _subscribed = false;
         }
 
@@ -518,8 +599,53 @@ namespace PubgClone
                 && inv != null && inv.ActiveWeaponId == ItemIds.Bolt98;
             SetScopeVisible(scope);
 
+            // Combat feedback timers
+            if (_dmgArrow != null && _dmgArrow.enabled)
+            {
+                float left = _dmgUntil - Time.unscaledTime;
+                if (left <= 0f) _dmgArrow.enabled = false;
+                else
+                {
+                    float rad = _dmgAngle * Mathf.Deg2Rad;
+                    // 0 deg = front (up), positive = right
+                    Vector2 dirv = new Vector2(Mathf.Sin(rad), Mathf.Cos(rad));
+                    _dmgArrow.rectTransform.anchoredPosition = dirv * 250f;
+                    _dmgArrow.rectTransform.localRotation = Quaternion.Euler(0f, 0f, -_dmgAngle);
+                    Color c = new Color(0.95f, 0.15f, 0.12f, Mathf.Clamp01(left / 0.5f) * 0.9f);
+                    _dmgArrow.color = c;
+                }
+            }
+            if (_hitRoot != null && _hitRoot.activeSelf)
+            {
+                if (Time.unscaledTime >= _hitUntil) _hitRoot.SetActive(false);
+                else
+                {
+                    float a = Mathf.Clamp01((_hitUntil - Time.unscaledTime) / 0.14f);
+                    for (int i = 0; i < _hitBars.Length; i++)
+                    {
+                        Color c = _hitBars[i].color;
+                        c.a = a;
+                        _hitBars[i].color = c;
+                    }
+                }
+            }
+
             bool outside = zp != null && zp.IsSpawned && zp.IsOutside(p.transform.position);
-            SetVignette(outside);
+            bool zoneHurting = outside && zp.Phase.Value >= 0 && p.IsAlive;
+            SetVignette(zoneHurting);
+            if (zoneHurting)
+            {
+                float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 4.6f);
+                Color edge = VignetteColor;
+                edge.a = 0.24f + 0.28f * pulse;
+                for (int i = 0; i < _vignette.Length; i++) _vignette[i].color = edge;
+                if (_zoneTint != null)
+                {
+                    Color tint = ZoneTintColor;
+                    tint.a = 0.06f + 0.09f * pulse;
+                    _zoneTint.color = tint;
+                }
+            }
         }
 
         /// <summary>Test hook: pins the scoreboard open (or closed) without a physical Tab key.</summary>
@@ -617,6 +743,7 @@ namespace PubgClone
             if (on == _vignetteOn) return;
             _vignetteOn = on;
             for (int i = 0; i < _vignette.Length; i++) _vignette[i].enabled = on;
+            if (_zoneTint != null) _zoneTint.enabled = on;
         }
 
         private static string TierText(ArmorTier tier)

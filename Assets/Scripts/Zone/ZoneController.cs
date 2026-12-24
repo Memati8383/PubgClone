@@ -11,8 +11,8 @@ namespace PubgClone
     {
         public static ZoneController Instance { get; private set; }
 
-        public const float StartRadius = 520f;
-        public static readonly float[] PhaseRadii = { 300f, 150f, 70f, 32f, 8f };
+        public const float StartRadius = 312f;
+        public static readonly float[] PhaseRadii = { 180f, 90f, 42f, 19f, 5f };
         public static readonly float[] PhaseWait = { 45f, 40f, 35f, 30f, 25f };
         public static readonly float[] PhaseShrink = { 45f, 40f, 35f, 30f, 25f };
         public static readonly float[] PhaseDamage = { 0.6f, 1.4f, 3f, 6f, 10f };

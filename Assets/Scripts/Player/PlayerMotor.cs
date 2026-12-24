@@ -56,7 +56,30 @@ namespace PubgClone
 
             IsSprinting = InputHub.SprintHeld && move.y > 0.5f && !IsCrouching && !IsProne && !IsAds;
 
+            FaceMoveDirection(move, dt);
             Step(move, dt, InputHub.JumpPressed);
+        }
+
+        /// <summary>
+        /// Body turns toward the direction it is actually travelling; aiming keeps the body on
+        /// the camera yaw. Without this the character moon-walks sideways/backwards facing forward.
+        /// </summary>
+        private void FaceMoveDirection(Vector2 move, float dt)
+        {
+            float targetYaw;
+            if (!IsAds && move.sqrMagnitude > 0.04f)
+            {
+                Vector3 wish = Quaternion.Euler(0f, Yaw, 0f) * new Vector3(move.x, 0f, move.y);
+                targetYaw = Mathf.Atan2(wish.x, wish.z) * Mathf.Rad2Deg;
+            }
+            else
+            {
+                targetYaw = Yaw;
+            }
+
+            float current = transform.eulerAngles.y;
+            float next = Mathf.MoveTowardsAngle(current, targetYaw, 720f * dt);
+            transform.rotation = Quaternion.Euler(0f, next, 0f);
         }
 
         /// <summary>Bot drive path: no input hub, same locomotion rules.</summary>
@@ -87,6 +110,20 @@ namespace PubgClone
             Quaternion rot = Quaternion.Euler(0f, Yaw, 0f);
             Vector3 wish = rot * new Vector3(move.x, 0f, move.y);
             Vector3 planar = wish * speed;
+
+            // Water: float at the surface and swim slower instead of sinking to the sea floor.
+            if (IslandGenerator.Instance != null)
+            {
+                float groundY = IslandGenerator.Instance.SampleHeight(transform.position.x, transform.position.z);
+                if (groundY < IslandGenerator.SeaLevel - 0.5f && transform.position.y < IslandGenerator.SeaLevel + 0.15f)
+                {
+                    float surface = IslandGenerator.SeaLevel - 0.5f;
+                    float dy = Mathf.Clamp((surface - transform.position.y) * 5f, -3f, 3f);
+                    _verticalVelocity = 0f;
+                    _cc.Move((planar * 0.55f + Vector3.up * dy) * dt);
+                    return;
+                }
+            }
 
             if (_cc.isGrounded) _lastGroundedTime = Time.time;
 

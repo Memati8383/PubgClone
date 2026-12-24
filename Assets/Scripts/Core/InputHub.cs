@@ -76,6 +76,10 @@ namespace PubgClone
         public static void SetHeld(int action, bool down) => _held[action] = down;
         public static void Press(int action) => _pressed[action] = true;
 
+        private static bool _healQueued;
+        /// <summary>Queue a heal for the next Poll (survives the poll reset).</summary>
+        public static void RequestHeal() => _healQueued = true;
+
         public static void Reset()
         {
             Move = Vector2.zero;
@@ -93,10 +97,12 @@ namespace PubgClone
             Vector2 look = Vector2.zero;
 
             bool fireHeld = _held[0], adsHeld = _held[1], sprintHeld = _held[2], crouchHeld = _held[3];
+            bool mobileFire = _pressed[0];
             bool jumpPressed = _pressed[4], reloadPressed = _pressed[5], interactPressed = _pressed[6];
             bool viewPressed = _pressed[7], pronePressed = _pressed[8], grenadePressed = _pressed[11];
             bool leanLeft = _held[9], leanRight = _held[10];
-            bool firePressed = false, healPressed = false, dropPressed = false;
+            bool firePressed = false, healPressed = _healQueued, dropPressed = false;
+            _healQueued = false;
 
             var kb = Keyboard.current;
             var mouse = Mouse.current;
@@ -143,7 +149,7 @@ namespace PubgClone
             LeanLeftHeld = leanLeft;
             LeanRightHeld = leanRight;
 
-            FirePressed = firePressed;
+            FirePressed = firePressed || mobileFire;
             JumpPressed = jumpPressed;
             ReloadPressed = reloadPressed;
             InteractPressed = interactPressed;

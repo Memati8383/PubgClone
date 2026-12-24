@@ -110,6 +110,8 @@ namespace PubgClone
 
                 float dist = Vector3.Distance(pos, p.transform.position);
                 if (dist > BlastRadius) continue;
+                Vector3 chest = p.transform.position + Vector3.up * 1.0f;
+                if (Physics.Linecast(pos, chest, GameInfo.MaskWorld, QueryTriggerInteraction.Ignore)) continue;   // wall blocks blast
 
                 float t = Mathf.Clamp01(dist / BlastRadius);
                 float amount = Mathf.Lerp(MaxDamage, MinDamage, t);

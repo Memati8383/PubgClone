@@ -43,6 +43,9 @@ namespace PubgClone
         {
             public Mesh Variant;
             public Material Material;
+            public Matrix4x4 Local = Matrix4x4.identity;
+            public bool IsModel;
+            public GameObject Prefab;
             public readonly List<Matrix4x4> Instances = new List<Matrix4x4>(128);
         }
 
@@ -96,6 +99,7 @@ namespace PubgClone
             temps.Add(lowSphere);
 
             ConfigureBuckets(buckets, cone, prism, lowSphere, temps);
+            ApplyModelOverrides(buckets);
 
             PlaceVegetation(buckets, rng, pois, sampleHeight, limit);
             PlaceProps(buckets, rng, pois, sampleHeight, limit);
@@ -236,6 +240,39 @@ namespace PubgClone
             Assign(buckets, Kind.Barrel, barrel, BarrelOlive);
         }
 
+        private static void ApplyModelOverrides(Bucket[] buckets)
+        {
+            var cfg = VisualConfig.Load();
+            if (cfg == null) return;
+            // Trees ride on the three foliage buckets so all three variants get used.
+            TryOverride(buckets, Kind.FoliageA, cfg.treeModel);
+            TryOverride(buckets, Kind.FoliageB, cfg.treeModelB);
+            TryOverride(buckets, Kind.FoliageC, cfg.treeModelC);
+            TryOverride(buckets, Kind.RockA, cfg.rockModel);
+            TryOverride(buckets, Kind.RockB, cfg.rockModel);
+            TryOverride(buckets, Kind.Bush, cfg.bushModel);
+            TryOverride(buckets, Kind.ContainerBlue, cfg.containerModel);
+            TryOverride(buckets, Kind.ContainerRed, cfg.containerModel);
+            TryOverride(buckets, Kind.Watchtower, cfg.watchtowerModel);
+            TryOverride(buckets, Kind.Tent, cfg.tentModel);
+            TryOverride(buckets, Kind.Barrel, cfg.barrelModel);
+        }
+
+        private static void TryOverride(Bucket[] buckets, Kind kind, GameObject prefab)
+        {
+            if (prefab == null) return;
+            var mf = prefab.GetComponentInChildren<MeshFilter>(true);
+            if (mf == null || mf.sharedMesh == null) return;
+            var mr = mf.GetComponent<Renderer>();
+            if (mr == null || mr.sharedMaterial == null) return;
+            var bucket = buckets[(int)kind];
+            bucket.Variant = mf.sharedMesh;
+            bucket.Material = mr.sharedMaterial;
+            bucket.Local = mf.transform.localToWorldMatrix;
+            bucket.IsModel = true;
+            bucket.Prefab = prefab;
+        }
+
         private static void Assign(Bucket[] buckets, Kind kind, Mesh variant, Color color)
         {
             Bucket bucket = buckets[(int)kind];
@@ -314,6 +351,13 @@ namespace PubgClone
 
         private static void AddTree(Bucket trunk, Bucket foliage, Vector3 basePos, Quaternion rot, float scale, float radius, float height)
         {
+            if (foliage.IsModel || trunk.IsModel)
+            {
+                // Real tree mesh: the foliage bucket carries the whole tree, trunk stays empty.
+                Bucket target = foliage.IsModel ? foliage : trunk;
+                target.Instances.Add(Matrix4x4.TRS(basePos, rot, Vector3.one * scale));
+                return;
+            }
             trunk.Instances.Add(Matrix4x4.TRS(basePos, rot, new Vector3(radius * 2f * scale, height * scale, radius * 2f * scale)));
             foliage.Instances.Add(Matrix4x4.TRS(basePos, rot, new Vector3(scale, scale, scale)));
         }
@@ -347,7 +391,9 @@ namespace PubgClone
                 {
                     Vector3 pos = PoiSpot(poi, phase, index++, sampleHeight, limit, 0.35f, 0.90f);
                     float yaw = NextFloat(rng, 0f, 360f);
-                    Vector3 scale = new Vector3(NextFloat(rng, 2.4f, 3.2f), NextFloat(rng, 1.8f, 2.2f), NextFloat(rng, 2.0f, 2.6f));
+                    Vector3 scale = buckets[(int)Kind.Tent].IsModel
+                        ? Vector3.one * NextFloat(rng, 0.85f, 1.15f)
+                        : new Vector3(NextFloat(rng, 2.4f, 3.2f), NextFloat(rng, 1.8f, 2.2f), NextFloat(rng, 2.0f, 2.6f));
                     buckets[(int)Kind.Tent].Instances.Add(Matrix4x4.TRS(pos, Quaternion.Euler(0f, yaw, 0f), scale));
                 }
 
@@ -400,35 +446,60 @@ namespace PubgClone
 
         // ---------------------------------------------------------------- emit
 
+        private const int MaxChunkVertices = 48000;
+
         private static void Emit(Transform root, Bucket bucket)
         {
             if (bucket.Variant == null || bucket.Instances.Count == 0) return;
 
-            CombineInstance[] combine = new CombineInstance[bucket.Instances.Count];
-            for (int i = 0; i < combine.Length; i++)
+            if (bucket.Prefab != null)
             {
-                combine[i].mesh = bucket.Variant;
-                combine[i].transform = bucket.Instances[i];
+                // Imported meshes are not readable, so CombineMeshes refuses them. Instance the
+                // prefab instead — same transform matrices, real materials.
+                for (int i = 0; i < bucket.Instances.Count; i++)
+                {
+                    Matrix4x4 m = bucket.Instances[i] * bucket.Local;
+                    var inst = Object.Instantiate(bucket.Prefab, root);
+                    inst.transform.position = m.GetColumn(3);
+                    inst.transform.rotation = m.rotation;
+                    inst.transform.localScale = m.lossyScale;
+                    inst.layer = GameInfo.LayerWorld;
+                }
+                return;
             }
 
-            // UInt32 indices: a merged vegetation bucket clears the 65k 16-bit vertex ceiling.
-            Mesh merged = new Mesh
+            // Merged buckets used to become one mesh. Real prop meshes pushed a single bucket past
+            // what the Mali Vulkan vertex buffer wants in one render pass, so emit in chunks.
+            int perMesh = Mathf.Max(1, bucket.Variant.vertexCount);
+            int perChunk = Mathf.Max(1, MaxChunkVertices / perMesh);
+            for (int start = 0; start < bucket.Instances.Count; start += perChunk)
             {
-                name = bucket.Variant.name + "_x" + bucket.Instances.Count,
-                indexFormat = IndexFormat.UInt32,
-            };
-            merged.CombineMeshes(combine, true, true);
-            merged.RecalculateBounds();
-            _owned.Add(merged);
+                int count = Mathf.Min(perChunk, bucket.Instances.Count - start);
+                CombineInstance[] combine = new CombineInstance[count];
+                for (int i = 0; i < count; i++)
+                {
+                    combine[i].mesh = bucket.Variant;
+                    combine[i].transform = bucket.Instances[start + i] * bucket.Local;
+                }
 
-            GameObject go = new GameObject(bucket.Variant.name);
-            go.transform.SetParent(root, false);
-            go.layer = GameInfo.LayerWorld;
-            go.AddComponent<MeshFilter>().sharedMesh = merged;
-            MeshRenderer renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = bucket.Material;
-            renderer.shadowCastingMode = ShadowCastingMode.On;
-            renderer.receiveShadows = true;
+                Mesh merged = new Mesh
+                {
+                    name = bucket.Variant.name + "_x" + count,
+                    indexFormat = IndexFormat.UInt32,
+                };
+                merged.CombineMeshes(combine, true, true);
+                merged.RecalculateBounds();
+                _owned.Add(merged);
+
+                GameObject go = new GameObject(bucket.Variant.name + (start == 0 ? "" : "_" + start));
+                go.transform.SetParent(root, false);
+                go.layer = GameInfo.LayerWorld;
+                go.AddComponent<MeshFilter>().sharedMesh = merged;
+                MeshRenderer renderer = go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = bucket.Material;
+                renderer.shadowCastingMode = ShadowCastingMode.On;
+                renderer.receiveShadows = true;
+            }
         }
 
         private static void DestroyOwned()

@@ -119,10 +119,10 @@ namespace PubgClone
             // Bir silah al ve ateş et: HUD dolu görünsün.
             if (d.LocalPlayer != null && d.LocalPlayer.Inventory != null)
             {
-                d.LocalPlayer.Inventory.RequestPickup(880001u, ItemIds.Ar47, 1);
-                d.LocalPlayer.Inventory.RequestPickup(880002u, ItemIds.Ammo762, 90);
-                d.LocalPlayer.Inventory.RequestPickup(880003u, ItemIds.Vest2, 1);
-                d.LocalPlayer.Inventory.RequestPickup(880004u, ItemIds.Helmet2, 1);
+                d.LocalPlayer.Inventory.ApplyItemServer(ItemIds.Ar47, 1);
+                d.LocalPlayer.Inventory.ApplyItemServer(ItemIds.Ammo762, 90);
+                d.LocalPlayer.Inventory.ApplyItemServer(ItemIds.Vest2, 1);
+                d.LocalPlayer.Inventory.ApplyItemServer(ItemIds.Helmet2, 1);
             }
             yield return new WaitForSeconds(1.2f);
             InputHub.SetHeld(0, true);

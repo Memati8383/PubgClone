@@ -13,10 +13,28 @@ MonoBehaviour:
   m_Name: VisualConfig
   m_EditorClassIdentifier: Assembly-CSharp::PubgClone.VisualConfig
   weaponAr47Model: {fileID: 1377742201971391334, guid: dfd2195212124ec49a6ef01043c9bd08, type: 3}
-  weaponSmg9Model: {fileID: 0}
+  weaponSmg9Model: {fileID: 84281366331595786, guid: c77fe49f10118cb42a1abd78b20a49bf, type: 3}
   weaponBolt98Model: {fileID: 1275138170112914088, guid: ef25da83610844a459e71b2d82deb3da, type: 3}
   weaponPistolModel: {fileID: 7869752122825609646, guid: 388af9fd195467648addc743d2c35862, type: 3}
-  playerModel: {fileID: 8233569828978863881, guid: 793cf137d8c130a48b0886be0d6345a6, type: 3}
-  botModel: {fileID: 8233569828978863881, guid: 793cf137d8c130a48b0886be0d6345a6, type: 3}
+  playerModel: {fileID: 1103446569127807511, guid: fe1fcbddeacfd0246aaee08cf4631462, type: 3}
+  botModel: {fileID: 1103446569127807511, guid: fe1fcbddeacfd0246aaee08cf4631462, type: 3}
   lootBoxModel: {fileID: 1495392396633035322, guid: 42c1fafb3522df54ca6a0b49a1398db1, type: 3}
-  containerModel: {fileID: 0}
+  containerModel: {fileID: 5021780287715911055, guid: 5c3bd34a82f57f3429ba0e0c6efe2498, type: 3}
+  itemBandageModel: {fileID: 1715159801876933746, guid: f1cf6e7c84de8784987c328ed5253d7b, type: 3}
+  itemAmmoBoxModel: {fileID: 7964626856118248812, guid: ee0401f6e833e1847be84e08a89d6fdd, type: 3}
+  itemMedBagModel: {fileID: 2167146279944019004, guid: cea85dda269c623458c9c756d015399d, type: 3}
+  itemBackpackModel: {fileID: 4312301668210115640, guid: 86983f6447348d44986c208239cb3949, type: 3}
+  itemVestModel: {fileID: 1624268604006169861, guid: 1a07e9bfff0c9644cbd3d8a9491dadc3, type: 3}
+  itemHelmetModel: {fileID: 7043031576181748716, guid: 12b3b893c448f514eaf77ace6259c48b, type: 3}
+  tentModel: {fileID: 5114502407408729585, guid: a3d02b7323e817347b2836297972b558, type: 3}
+  watchtowerModel: {fileID: 3879252418596378915, guid: c30556dd5bb81fa42ac6a3e12f39dc2b, type: 3}
+  barrelModel: {fileID: 7289846961361091326, guid: 935232052c014f7439a100010dee855a, type: 3}
+  rockModel: {fileID: 3049297228144619474, guid: a1345f944fdebee49b31429e3fe9d8ed, type: 3}
+  bushModel: {fileID: 1783865799465497489, guid: 23e6a7caf7a0ebb4488c46d6606b42cc, type: 3}
+  treeModel: {fileID: 2285836941718406863, guid: a672e7729b77b54418760a36ac5ffd82, type: 3}
+  treeModelB: {fileID: 673921733793164987, guid: ef0e7074e27474d41b4065bb362a0ee7, type: 3}
+  treeModelC: {fileID: 5018789685451235989, guid: 0257a580b94ff4b429808552fca4c61a, type: 3}
+  planeModel: {fileID: 8333596213218640924, guid: 0330aacada5e449459f874a3eeda5deb, type: 3}
+  vehicleUazModel: {fileID: 7276171104426678013, guid: cbaafceede982a749a9c30e5c2bb10a6, type: 3}
+  parachuteModel: {fileID: 5836621360438519445, guid: 7511487ab2f8f514f9b33da275993535, type: 3}
+  seaModel: {fileID: 5851770949353204837, guid: 8d11db198e3360746aba2ab65616dbe4, type: 3}

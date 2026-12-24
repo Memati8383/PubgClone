@@ -21,11 +21,21 @@ namespace PubgClone
         public const float ChuteSteer = 7f;
         public const float AutoChuteHeight = 85f;
 
+        // Canopy glide model: the chute carries forward speed and turns with the stick.
+        public const float ChuteGlideFast = 14f;
+        public const float ChuteGlideMid = 9f;
+        public const float ChuteGlideSlow = 4f;
+        public const float ChuteTurnDeg = 80f;
+
         private PlayerNet _net;
         private PlayerMotor _motor;
         private CharacterController _cc;
         private float _vy;
         private Vector3 _horizontal;
+        private float _glideSpeed;
+        private Vector3 _glideDir;
+        private byte _lastDeployRequest = 255;
+        private float _deployCooldown;
 
         private void Awake()
         {
@@ -101,11 +111,12 @@ namespace PubgClone
             // Over land, not just inside the map bounds: a drop over the shallow sea lands a
             // bot in water with nothing to walk on.
             float groundHere = IslandGenerator.Instance != null ? IslandGenerator.Instance.SampleHeight(pos.x, pos.z) : 10f;
-            bool overIsland = Mathf.Abs(pos.x) <= 470f && Mathf.Abs(pos.z) <= 470f && groundHere > 5f;
+            float dropBound = GameInfo.MapSizeMeters * 0.5f - 30f;
+            bool overIsland = Mathf.Abs(pos.x) <= dropBound && Mathf.Abs(pos.z) <= dropBound && groundHere > 5f;
 
             if (mine)
             {
-                if (InputHub.JumpPressed && overIsland) _net.RequestDeployServerRpc(ModeFreefall);
+                if (InputHub.JumpPressed && overIsland) RequestDeploy(ModeFreefall);
 
                 // Ucak hatti bitti ama oyuncu hala atlamadi: adanin uzerine birak, yoksa sonsuza kadar ucakta kalir.
                 if (!flight.Active.Value)
@@ -120,28 +131,72 @@ namespace PubgClone
                         }
                         SetPosition(safe, keepYaw: true);
                     }
-                    _net.RequestDeployServerRpc(ModeFreefall);
+                    RequestDeploy(ModeFreefall);
                 }
             }
             else
             {
                 // Bots drop at their own beat once the route is over land.
-                float jumpAt = 0.15f + ((int)_net.OwnerClientId % 7) * 0.09f;
+                float jumpAt = 0.15f + ((int)_net.NetId % 7) * 0.09f;
                 if (overIsland && flight.Progress >= jumpAt)
                 {
-                    _net.RequestDeployServerRpc(ModeFreefall);
+                    RequestDeploy(ModeFreefall);
                 }
             }
         }
 
         // ---- freefall / chute ----------------------------------------------------------
 
+        private void RequestDeploy(byte target)
+        {
+            if (Time.time < _deployCooldown) return;
+            _deployCooldown = Time.time + 0.4f;
+            _net.RequestDeployServerRpc(target);
+        }
+
         private void TickAir(float dt, byte mode, bool mine, bool bot)
         {
             bool chute = mode == ModeChute;
-            float terminal = chute ? ChuteFall : FreefallTerminal;
             float accel = chute ? 60f : 45f;
+            float terminal = chute ? ChuteFall : FreefallTerminal;
             _vy = Mathf.MoveTowards(_vy, -terminal, accel * dt);
+
+            if (chute && mine)
+            {
+                // PUBG-style canopy: forward glide with momentum, stick turns the heading,
+                // push forward to dive faster, pull back to brake and sink steeper.
+                Vector2 move = InputHub.Move;
+                if (_glideDir.sqrMagnitude < 0.01f)
+                    _glideDir = Quaternion.Euler(0f, _motor.Yaw, 0f) * Vector3.forward;
+                _glideDir = Quaternion.Euler(0f, move.x * ChuteTurnDeg * dt, 0f) * _glideDir;
+                _glideDir.y = 0f;
+                _glideDir.Normalize();
+
+                float targetSpeed = move.y > 0.25f ? ChuteGlideFast : (move.y < -0.25f ? ChuteGlideSlow : ChuteGlideMid);
+                _glideSpeed = Mathf.MoveTowards(_glideSpeed, targetSpeed, 14f * dt);
+
+                _motor.Yaw = Mathf.Atan2(_glideDir.x, _glideDir.z) * Mathf.Rad2Deg;
+                transform.rotation = Quaternion.Euler(0f, _motor.Yaw, 0f);
+
+                float sink = Mathf.Lerp(7.6f, 5.2f, Mathf.InverseLerp(ChuteGlideSlow, ChuteGlideFast, _glideSpeed));
+                _vy = Mathf.MoveTowards(_vy, -sink, 60f * dt);
+
+                Vector3 glideVelocity = _glideDir * _glideSpeed + Vector3.up * _vy;
+                if (_cc != null && _cc.enabled) _cc.Move(glideVelocity * dt);
+
+                if (GameAudio.Instance != null) GameAudio.Instance.SetPlaneVolume(0f);
+                float groundNow = IslandGenerator.Instance != null
+                    ? IslandGenerator.Instance.SampleHeight(transform.position.x, transform.position.z)
+                    : 0f;
+                if (_cc != null && _cc.isGrounded && transform.position.y - groundNow < 1.5f)
+                {
+                    RequestDeploy(ModeGround);
+                    _vy = 0f;
+                    _horizontal = Vector3.zero;
+                    _glideSpeed = 0f;
+                }
+                return;
+            }
 
             Vector3 wish = Vector3.zero;
             if (mine)
@@ -190,13 +245,13 @@ namespace PubgClone
                     GameAudio.Ensure();
                     if (GameAudio.Instance != null) GameAudio.Instance.PlayParachute(transform.position);
                 }
-                _net.RequestDeployServerRpc(ModeChute);
+                RequestDeploy(ModeChute);
                 return;
             }
 
             if (chute && _cc != null && _cc.isGrounded)
             {
-                _net.RequestDeployServerRpc(ModeGround);
+                RequestDeploy(ModeGround);
                 _vy = 0f;
                 _horizontal = Vector3.zero;
             }

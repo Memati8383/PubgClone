@@ -82,15 +82,24 @@ namespace PubgClone
                     }
                     return false;
                 case ItemKind.Ammo:
+                {
+                    int before = AmmoFor(itemId);
                     ChangeAmmo(itemId, amount);
-                    return true;
+                    return AmmoFor(itemId) > before;
+                }
                 case ItemKind.Med:
+                {
+                    int before = itemId == ItemIds.Bandage ? Bandages.Value : FirstAids.Value;
                     if (itemId == ItemIds.Bandage) Bandages.Value = Mathf.Min(8, Bandages.Value + amount);
                     else FirstAids.Value = Mathf.Min(4, FirstAids.Value + amount);
-                    return true;
+                    return (itemId == ItemIds.Bandage ? Bandages.Value : FirstAids.Value) > before;
+                }
                 case ItemKind.Grenade:
+                {
+                    int before = Grenades.Value;
                     Grenades.Value = Mathf.Min(4, Grenades.Value + amount);
-                    return true;
+                    return Grenades.Value > before;
+                }
                 case ItemKind.Helmet:
                     if (_player != null && def.Tier > _player.HelmetTier.Value)
                     {
@@ -114,21 +123,24 @@ namespace PubgClone
             }
         }
 
-        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        public void PickupServerRpc(ushort itemId, int amount)
-        {
-            ApplyItemServer(itemId, amount);
-        }
-
-        /// <summary>World crate pickup. The server keeps the taken set, so a race cannot dupe a crate.</summary>
+        /// <summary>World crate pickup. The server resolves item and amount from the loot id itself.</summary>
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         public void PickupLootServerRpc(uint lootId, ushort itemId, int amount)
         {
             if (LootSpawner.IsTaken(lootId)) return;
-            if (ApplyItemServer(itemId, amount))
+            if (!LootSpawner.TryResolve(lootId, out ushort realItem, out int realAmount)) return;
+            if (ApplyItemServer(realItem, realAmount))
             {
                 LootSpawner.MarkTaken(lootId);
+                LootTakenClientRpc(lootId);
             }
+        }
+
+        [ClientRpc]
+        private void LootTakenClientRpc(uint lootId)
+        {
+            LootSpawner.MarkTaken(lootId);
+            LootSpawner.RemoveLocal(lootId);
         }
 
         public void RequestPickup(uint lootId, ushort itemId, int amount)
@@ -176,13 +188,6 @@ namespace PubgClone
                 Bandages.Value--;
                 _player.HealServer(15f);
             }
-        }
-
-        /// <summary>Client-side convenience: asks the server for a pickup.</summary>
-        public void RequestPickup(ushort itemId, int amount)
-        {
-            if (IsServer) ApplyItemServer(itemId, amount);
-            else PickupServerRpc(itemId, amount);
         }
 
         public void DropAllServer()

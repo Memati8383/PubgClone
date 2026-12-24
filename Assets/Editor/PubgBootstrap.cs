@@ -32,6 +32,20 @@ namespace PubgClone.EditorTools
             Debug.Log("[PubgBootstrap] android build: " + report.summary.result + " " + report.summary.totalSize);
         }
 
+        [MenuItem("PubgClone/Build Android Dev")]
+        public static void BuildAndroidDev()
+        {
+            var options = new BuildPlayerOptions
+            {
+                scenes = new[] { ScenePath },
+                locationPathName = "Builds/PubgClone_dev.apk",
+                target = BuildTarget.Android,
+                options = BuildOptions.Development
+            };
+            var report = BuildPipeline.BuildPlayer(options);
+            Debug.Log("[PubgBootstrap] android dev build: " + report.summary.result + " " + report.summary.totalSize);
+        }
+
         [MenuItem("PubgClone/Build Windows Client")]
         public static void BuildWindows()
         {

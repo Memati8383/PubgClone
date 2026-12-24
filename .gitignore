@@ -46,3 +46,10 @@ desktop.ini
 # Unity mobile build leftovers
 .utmp/
 .ai-game-dev/
+
+# Agent workspace
+.freepi/
+
+# >100 MB binary (GitHub file limit) — fetch from the Pro Rifle Pack zip and drop here
+Assets/Art/Characters/pro_rifle/source/Ch15_nonPBR.fbx
+nul

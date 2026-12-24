@@ -88,8 +88,34 @@ namespace PubgClone
             MatchDirector.Instance?.UnregisterPlayer(this);
         }
 
+        private float _lastSeenHealth = MaxHealth;
+
         private void Update()
         {
+            // Local damage direction fed to the HUD arrow.
+            if (IsLocalOwner && !IsBot.Value)
+            {
+                float hp = Health.Value;
+                if (hp < _lastSeenHealth - 0.01f)
+                {
+                    var d = MatchDirector.Instance;
+                    var attacker = d != null ? d.Find(LastAttacker.Value) : null;
+                    if (attacker != null && attacker != this)
+                    {
+                        Vector3 to = attacker.transform.position - transform.position;
+                        to.y = 0f;
+                        float worldAngle = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+                        float camYaw = Cam != null ? Cam.YawDeg : transform.eulerAngles.y;
+                        HudSignals.Damage(Mathf.DeltaAngle(camYaw, worldAngle));
+                    }
+                    else
+                    {
+                        HudSignals.Damage(float.NaN);   // zone / unknown source
+                    }
+                }
+                _lastSeenHealth = hp;
+            }
+
             if (IsOwner && !IsBot.Value && IsAlive && InputHub.GrenadePressed)
             {
                 Vector3 dir = Cam != null ? Cam.AimRotation * Vector3.forward : transform.forward;
@@ -102,7 +128,9 @@ namespace PubgClone
             if (!IsServer) return;
             if (Down.Value && Health.Value > 0f)
             {
-                Health.Value = Mathf.Max(1f, Health.Value - DownBleedPerSecond * Time.deltaTime);
+                float bleed = Health.Value - DownBleedPerSecond * Time.deltaTime;
+                if (bleed <= 0f) DieServer(-1);
+                else Health.Value = bleed;
             }
         }
 
@@ -134,6 +162,17 @@ namespace PubgClone
             _lastDamageWeaponId = info.WeaponId;
 
             float raw = info.Amount;
+
+            // Server-side sanity: a hit may never exceed a weapon's real damage envelope.
+            float cap = 55f;
+            if (info.WeaponId != 0)
+            {
+                var wdef = Items.Get(info.WeaponId);
+                if (wdef != null && wdef.Kind == ItemKind.Weapon) cap = wdef.Damage * (info.Zone == HitZone.Head ? 2.6f : 1.4f);
+            }
+            if (raw < 0f) raw = 0f;
+            if (raw > cap) raw = cap;
+
             float toHealth = raw;
 
             if (info.Zone == HitZone.Head && HelmetTier.Value != ArmorTier.None && HelmetDur.Value > 0f)
@@ -232,6 +271,20 @@ namespace PubgClone
         public void ReviveServerRpc()
         {
             if (!Down.Value) return;
+            // Some living teammate must be standing within 3 m to perform the revive.
+            var md = MatchDirector.Instance;
+            bool hasHelper = false;
+            if (md != null)
+            {
+                for (int i = 0; i < md.Players.Count; i++)
+                {
+                    var p = md.Players[i];
+                    if (p == null || p == this || !p.IsAlive) continue;
+                    if (p.TeamId.Value != TeamId.Value) continue;
+                    if ((p.transform.position - transform.position).sqrMagnitude <= 9f) { hasHelper = true; break; }
+                }
+            }
+            if (!hasHelper) return;
             Down.Value = false;
             Health.Value = 45f;
         }

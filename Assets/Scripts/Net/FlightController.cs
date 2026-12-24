@@ -67,7 +67,7 @@ namespace PubgClone
 
             float back = 24f + (index % 4) * 1.6f;
             float side = ((index % 7) - 3) * 1.1f;
-            float up = 2.2f + (index % 3) * 0.9f;
+            float up = 8.0f + (index % 3) * 0.9f;   // above the fuselage so the plane reads from above
             return CurrentPosition - forward * back + right * side + Vector3.up * up;
         }
 
