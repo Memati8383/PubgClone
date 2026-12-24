@@ -995,6 +995,13 @@ namespace PubgClone
             Check("P3 silahli idle animasyonu",
                 si2.IsName("Armed Locomotion") && HasClip(animator, "idle"),
                 "state=" + si2.shortNameHash + " clip=" + FirstClip(animator));
+
+            // Blend tree must keep advancing: loop settings missing used to freeze on frame 1.
+            float t0 = animator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+            yield return new WaitForSeconds(0.35f);
+            float t1 = animator.GetCurrentAnimatorStateInfo(0).normalizedTime;
+            Check("P4 animasyon dongusu ilerliyor", Mathf.Abs(t1 - t0) > 0.05f,
+                t0.ToString("0.00") + "->" + t1.ToString("0.00"));
         }
 
         // ---- J -------------------------------------------------------------------------

@@ -169,23 +169,36 @@ namespace PubgClone.EditorTools
 
         private static AnimationClip EnsureLoopingClip(string name, AnimationClip original)
         {
+            // Death must hold its final frame; every locomotion clip has to loop. The Animator
+            // reads AnimationClipSettings.loopTime, not wrapMode — without this the blend tree
+            // runs one cycle and freezes on the last frame.
+            bool loop = name != "death from front";
             string safe = name.Replace(" ", "_");
             string assetPath = ClipDir + "/Anim_" + safe + ".anim";
             var existing = AssetDatabase.LoadAssetAtPath<AnimationClip>(assetPath);
             if (existing != null)
             {
-                existing.wrapMode = WrapMode.Loop;
+                existing.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
                 existing.name = name;
+                ApplyLoop(existing, loop);
                 EditorUtility.SetDirty(existing);
                 return existing;
             }
 
             var copy = Object.Instantiate(original);
             copy.name = name;
-            copy.wrapMode = WrapMode.Loop;
+            copy.wrapMode = loop ? WrapMode.Loop : WrapMode.ClampForever;
+            ApplyLoop(copy, loop);
             AssetDatabase.CreateAsset(copy, assetPath);
             EditorUtility.SetDirty(copy);
             return AssetDatabase.LoadAssetAtPath<AnimationClip>(assetPath);
+        }
+
+        private static void ApplyLoop(AnimationClip clip, bool loop)
+        {
+            var settings = AnimationUtility.GetAnimationClipSettings(clip);
+            settings.loopTime = loop;
+            AnimationUtility.SetAnimationClipSettings(clip, settings);
         }
 
         private static BlendTree Build2DTree(AnimatorController controller, string name, string paramX, string paramY,
