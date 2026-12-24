@@ -12,7 +12,7 @@ namespace PubgClone
     }
 
     /// <summary>
-    /// Procedural 1 km island: runtime terrain, five POIs, merged-mesh buildings, grounded loot and spawn data.
+    /// Procedural 600 m island: runtime terrain, five POIs, merged-mesh buildings, grounded loot and spawn data.
     /// Deterministic per seed (System.Random only), idempotent Generate().
     /// </summary>
     public class IslandGenerator : MonoBehaviour
