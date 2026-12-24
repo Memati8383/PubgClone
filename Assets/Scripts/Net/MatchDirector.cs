@@ -308,6 +308,7 @@ namespace PubgClone
             LootSpawner.Instance.SpawnAll(seed, island.LootSpots);
 
             _matchSeed = seed;
+            _humanSpawnCounter = 0;
             LobbyPhase.Value = true;
             LobbyCountdown.Value = 30f;
             LobbyHumans.Value = 0;
@@ -335,6 +336,13 @@ namespace PubgClone
             if (LobbyCountdown.Value <= 0f) EndLobbyServer();
         }
 
+        /// <summary>Host-side "start now" button: skips the lobby countdown and launches the plane.</summary>
+        public void StartLobbyNowServer()
+        {
+            if (!IsServer || !LobbyPhase.Value) return;
+            EndLobbyServer();
+        }
+
         private void EndLobbyServer()
         {
             if (!IsServer || !LobbyPhase.Value) return;
@@ -345,6 +353,9 @@ namespace PubgClone
             if (FlightController.Instance != null) FlightController.Instance.BeginServer(_matchSeed);
             LobbyPhase.Value = false;
         }
+
+        /// <summary>Humans are counted in spawn order so Duo/Squad gives them real team ids.</summary>
+        private int _humanSpawnCounter;
 
         /// <summary>Spawns a human player object for a client that just joined.</summary>
         public PlayerNet SpawnHumanServer(ulong clientId)
@@ -358,6 +369,19 @@ namespace PubgClone
             string humanName = NetBootstrap.Instance != null ? NetBootstrap.Instance.PlayerName : null;
             if (string.IsNullOrEmpty(humanName)) humanName = "Player";
             pnet.Nameplate.Value = humanName;
+
+            // Team ids: humans get 1, 2, ... per squad; bots use the 100+ range so they never
+            // join a human squad. Solo leaves everybody at 0 (free-for-all).
+            TeamMode teamMode = Mode;
+            int team = 0;
+            if (teamMode != TeamMode.Solo)
+            {
+                int teamSize = (int)teamMode;
+                team = 1 + (_humanSpawnCounter / teamSize);
+            }
+            pnet.TeamId.Value = team;
+            _humanSpawnCounter++;
+
             var no = go.GetComponent<NetworkObject>();
             no.SpawnAsPlayerObject(clientId, true);
             if (LobbyPhase.Value) pnet.Deploy.Value = PlayerFlight.ModeGround;

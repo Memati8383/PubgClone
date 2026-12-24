@@ -1,225 +1,297 @@
 # PubgClone
 
-Unity 6000.7.1f1 · URP 17.7 · Netcode for GameObjects 3.3.1 · Relay / Lobby / Auth
-Mobil (Android, IL2CPP ARM64) battle royale — 20 oyuncu, 600 m ada, 5 zone fazi.
+Unity 6000.7.1f1 · URP 17.7 · Netcode for GameObjects 3.3.1 · Relay / Lobby / Authentication
+
+Tek sahneden çalışan, mobil öncelikli (Android IL2CPP ARM64) 20 kişilik battle royale prototipi.
+600 × 600 m prosedürel ada, 5 POI, 5 zone fazı, balistik mermi, zırhlı hitbox modeli, loot,
+botlar, airdrop, UAZ, paraşütlü iniş ve tamamen kodla inşa edilen Türkçe arayüz.
+
+---
+
+## Özellikler
+
+- **20 oyuncu** — Solo / Duo / Squad(4). Eksik koltuklar botlarla dolar.
+- **Prosedürel ada** — seed ile deterministik; istemci ve sunucu aynı haritayı kendi başına üretir.
+- **5 POI** — Askeri Üs, Liman, Köy, Fabrika, Tepe. Her POI'de enterable bina, prop ve loot.
+- **Uçak / serbest düşüş / paraşüt** — sunucunun seçtiği hat, 80 m/s uçuş, 85 m'de otomatik paraşüt.
+- **4 silah** — AR-47, SMG-9, BOLT-98, P92. Balistik mermi, sekmeli geri tepme, şarjör, reload.
+- **Hitbox + zırh** — Kask/Yelek L1–L3; kafa 2.0×, uzuv 0.75×; zırh absorpsiyonu ve aşınması.
+- **Loot ekonomisi** — 400+ loot noktası; silah, mermi, medikal, bomba, zırh ve sırt çantası (mermi tavanı 300 → 500).
+- **Zone** — 5 faz: 312 → 180 → 90 → 42 → 19 → 5 m; artan hasar 0.6 → 10 DPS.
+- **Botlar** — düşman görme, ateş, loot toplama, geri çekilme, zone'a dönme, silah seçme.
+- **Airdrop** — 90 s sonra ilk sandık, 120 s aralıkla; BOLT-98 + L3 kask + L3 yelek.
+- **UAZ** — POI başına bir araç; sürücü client simülasyonu, yakıt tüketimi, replike durum.
+- **Revive** — Duo/Squad'da 2.5 m içindeki düşmüş takım arkadaşını kaldırma.
+- **Arayüz** — Ana menü, lobi, HUD, skorboard, ayarlar, krediler, sonuç ekranı; tek canvas, kodla kurulur.
+- **Minimap** — 96² yükseklik dokusu, zoom, POI etiketleri, zone halkası, takım noktaları, uçuş rotası.
+- **Ses** — 25 CC0 kayıt + runtime sentez fallback'i; 3D havuz, uzak silah katmanı, loop'lar.
+- **Test** — 113 otomatik uçtan uca kontrol, 11 online kontrol, 59 PlayBot kontrolü.
+
+---
 
 ## Sahne
 
-`Assets/Scenes/Match.unity` — tek sahne. Icinde:
+`Assets/Scenes/Match.unity` — tek sahne. İçinde:
 
 | Obje | Ne yapar |
 |---|---|
-| `Network` | NetworkManager + UnityTransport + NetBootstrap + MatchDirector + ZoneController + ProjectileSystem + LootSpawner + IslandGenerator |
-| `Main Camera` | Local player'in kamerası (PlayerCamera tarafindan surulur) |
+| `Network` | `NetworkManager` + `UnityTransport` + `NetBootstrap` |
+| `NetworkSystems` | `MatchDirector`, `ZoneController`, `FlightController`, `ProjectileSystem`, `LootSpawner`, `IslandGenerator` |
+| `Main Camera` | Local oyuncunun kamerası (`PlayerCamera` sürer), `AudioListener` |
 | `Sun` | Directional light |
 
-UI tamamen kod ile kurulur (`GameUI` — `RuntimeInitializeOnLoadMethod`), sahnede Canvas yok.
+UI sahnede yoktur: `GameUI` `RuntimeInitializeOnLoadMethod` ile kendini kurar.
+Oyuncu prefabı: `Assets/Prefabs/Player.prefab` (CharacterController, NetworkObject,
+NetworkTransform owner-authority, tüm gameplay bileşenleri ve 3 hitbox).
+
+---
 
 ## Kontroller
 
-| Tus | Islev |
+### Masaüstü
+
+| Tuş | İşlev |
 |---|---|
-| WASD | Hareket |
-| Fare | Bakis |
-| Sol tik | Ates |
-| Sag tik | ADS |
-| Shift | Kos |
-| C | Comel (basili tut) |
-| Z | Yat (toggle) |
-| Q / E | Egil |
-| Space | Zipla |
-| R | Sarjor |
-| F | Al / etkilesim |
-| V | TPP <-> FPP |
-| H | Ilac |
-| G | Silah degistir |
+| W A S D | Hareket |
+| Fare | Bakış |
+| Sol tık | Ateş |
+| Sağ tık | ADS / nişan |
+| Shift | Koşma |
+| C (basılı) | Çömelme |
+| Z | Yatma (toggle) |
+| Q / E | Sağa / sola eğilme |
+| Space | Zıplama · uçaktan atlama |
+| R | Şarjör değiştir |
+| F | Etkileşim (loot, araç, revive, airdrop) |
+| V | TPP ↔ FPP |
+| H | En iyi ilacı kullan |
+| G | Silah değiştir |
+| 4 | Bomba at |
+| Tab | Skorboard |
+| F3 | FPS/MS/OBJ panosu |
 
-Mobil: sol-alt joystick, sag-alt ates + buton seti, sag yarim ekran bakis alani.
-Tum girdi `InputHub` uzerinden gecer; klavye/fare ile dokunmatik ayni yuzeye yazar.
+### Mobil
 
-## Moduller
+- Sol alt: sanal joystick.
+- Sağ yarı: bakış alanı + dokunmatik dünya tıklaması (loot veya araç).
+- Sağ alt: ateş, nişan, şarjör, zıpla, şifa, bomba, silah, bakış.
+- Sol üst küme: çömel, yat, sola eğil, sağa eğil, koş.
+
+Tüm girdi `InputHub` üzerinden akar; klavye, fare ve dokunmatik aynı yüzeye yazar.
+Masaüstü build'de mobil katman otomatik gizlenir.
+
+---
+
+## Mimari
 
 ```
 Assets/Scripts/
-  Core/      GameInfo (katmanlar, sabitler), ItemDefs (silah/item tablosu),
-             CombatTypes (hasar kurallari), InputHub, HudSignals
-  Player/    PlayerMotor, PlayerCamera, PlayerInventory, PlayerLocalDriver
-  Combat/    ProjectileSystem, WeaponController, Hitbox
-  Loot/      LootSpawner, LootPickup, PlayerInteractor
-  World/     IslandGenerator (1 km ada, 5 POI, ~250 yapi), BuildingFactory
-  Zone/      ZoneController (5 faz)
-  Net/       NetBootstrap (Relay/Lobby), MatchDirector, PlayerNet
-  Bots/      BotBrain
-  UI/        GameUI + paneller + MobileControls
-  Visual/    VisualConfig (model yuvalari), PlaceholderArt, CharacterVisual
-  Audio/     GameAudio (prosedurel ses uretimi, asset yok)
-Assets/Editor/PubgBootstrap.cs   — katmanlar, prefab, sahne kurulumu
+  Core/
+    GameInfo.cs          Katmanlar, sabitler (20 oyuncu, 600 m, 5 faz), maske çözümü
+    CombatTypes.cs       HitZone, ArmorTier, DamageInfo, DamageRules
+    ItemDefs.cs          Silah/eşya tablosu (tek gerçeklik kaynağı)
+    InputHub.cs          Klavye + fare + dokunmatik tek girdi yüzeyi
+    HudSignals.cs        HUD ile gameplay arasında statik event hub
+  Player/
+    PlayerMotor.cs       Karakter kontrolü, duruşlar, su, adım sesi
+    PlayerCamera.cs      TPP/FPP, ADS, eğilme, recoil, gyro, kamera çarpışması
+    PlayerLocalDriver.cs Frame sırası: girdi → kamera → görünürlük → hareket
+    PlayerInventory.cs   Server-yetkili 2 slot, mermi, med, zırh, sırt çantası
+    PlayerFlight.cs      Uçak / serbest düşüş / paraşüt / yer
+    PlayerRevive.cs      Takım arkadaşı kaldırma etkileşimi
+    DeathCamera.cs       Ölüm sonrası katil kamerası
+  Combat/
+    WeaponController.cs  Ateş, reload, recoil, ADS, silah görseli (local + remote)
+    ProjectileSystem.cs  Havuzlanmış balistik mermi, segment raycast, hit tespiti
+    Hitbox.cs            Hasar alabilir collider (Head/Torso/Legs)
+    GrenadeSim.cs        Bomba fiziği, fünye, alan hasarı
+    MiniPuff.cs          Impact efekti
+  Loot/
+    LootSpawner.cs       Deterministik loot, catalog, dropped crate yayını
+    PlayerInteractor.cs  En yakın loot etkileşimi
+  World/
+    IslandGenerator.cs   Terrain, POI, spawn, waypoint, loot noktaları, okyanus
+    BuildingFactory.cs   Tek mesh'e birleştirilmiş kapı/pencere boşluklu binalar
+    IslandDressing.cs    Birleştirilmiş bitki/prop mesh'leri (collider'sız)
+    ProceduralTextures.cs Çim ve beton dokuları
+    VehicleUaz.cs        Sürücü simülasyonu + uzak lerp
+  Zone/
+    ZoneController.cs    5 fazlı blue zone, sunucu zaman çizelgesi
+  Net/
+    NetBootstrap.cs      Auth, Relay, Lobby, reconnect
+    MatchDirector.cs     Maç yaşam döngüsü, spawn, airdrop, skor, sonuç
+    MatchDirector.Vehicle.cs  Araç NetworkVariable ve RPC'leri
+    PlayerNet.cs         Can, zırh, deploy, hasar doğrulama, ses yayını
+    FlightController.cs  Deterministik uçak rotası
+  Bots/
+    BotBrain.cs          Sunucu taraflı bot AI (5 durum)
+  UI/
+    GameUI.cs            Canvas, ekran geçişleri, reconnect overlay
+    UIBuild.cs           Kodla UI yardımcıları (sprite, kart, buton, toggle)
+    MainMenuPanel.cs     Ana menü, mod, istatistik, isim
+    LobbyPanel.cs        Oda kodu, oda listesi, host başlat
+    HudPanel.cs          Can, silah, meds, kill feed, skorboard, zone, perf
+    MinimapPanel.cs      Minimap + tam harita
+    MobileControls.cs    Joystick, look pad, aksiyon butonları
+    SettingsPanel.cs     Hassasiyet, gyro, FPS, kamera, krediler
+    ResultsPanel.cs      Maç sonu sonuç kartları
+  Visual/
+    VisualConfig.cs      26 model yuvası (Resources/VisualConfig.asset)
+    PlaceholderArt.cs    Model yoksa primitive silah/karakter
+    CharacterVisual.cs   Karakter görseli + FPP gizleme
+    PlaneVisual.cs       Prosedürel kargo uçağı
+    ParachuteVisual.cs   Paraşüt açılma animasyonu
+    CinematicIntro.cs    Lobi kapanış kamerası
+    SoldierAnimator.cs / LocomotionAnimator.cs / MeshyAnimator.cs  Rig bazlı animasyon
+  Audio/
+    GameAudio.cs         Havuzlu 3D ses, uzak silah katmanı, sentez fallback
+Assets/Editor/
+  PubgBootstrap.cs       Katmanlar, prefab, sahne, materyaller, Android/Windows build
+  ArtWiring.cs           GLB/FBX → prefab → VisualConfig
+  PackWiring.cs / ProRifleWiring.cs / SeaWiring.cs / UnarmedOptimize.cs
+  AutoTest.cs / PlayBotEditor.cs / AnimTest.cs
 ```
 
-## Yeniden kurulum
+---
 
-Sahneyi/prefab'i sifirdan uretmek icin:
+## Oyun döngüsü
 
-```
+1. `GameUI` açılır, ana menü gösterilir.
+2. Host `Oda Kur` / `Maç Bul` (oda tarayıcısı) / `Yerel Maç` seçer.
+3. `MatchDirector.BeginMatchServer` ada + loot + zone'u kurar, lobi sayacını başlatır.
+4. Lobi ekranı oda kodunu, oyuncu sayısını ve oda listesini gösterir; host `BAŞLA` ile sayacı atlar (yoksa 30 s sonra kendiliğinden kapanır).
+5. Uçak rotası seçilir, herkes `ModePlane`'e geçer, sinematik oynar.
+6. Zıpla → serbest düşüş → 85 m'de paraşüt → zemine iniş.
+7. Loot, çatışma, araç, airdrop, zone.
+8. Tek oyuncu kalınca `MatchOver` → sonuç ekranı + maç istatistikleri kaydı.
+
+---
+
+## Ağ ve yetki modeli
+
+- **Sunucu-yetkili sayılar:** can, zırh, envanter, mermi, med, skor, zone, airdrop, araç durumu.
+- **İstemci-simüle mermi:** atıcı kendi mermisini uçurur; isabet edince sunucuya hasar isteği yollar.
+  Sunucu silah sahipliğini, takım ilişkisini ve atış hızını doğrular; hasarı **item tablosu + hit zone** üzerinden
+  yeniden hesaplar (client'ın gönderdiği float hasar miktarına güvenilmez).
+- **Bomba:** yön client'tan, başlangıç noktası sunucudaki gövde konumundan alınır.
+- **Araç:** yalnızca sürücü gövdesini sahiplenen client state/exit RPC'si gönderebilir.
+- **Loot:** client sadece loot id bildirir; item ve miktar sunucudaki katalogdan çözülür.
+- **Dünya:** seed ile her istemcide deterministik üretilir; loot ve uçak rotası ek paket gerektirmez.
+- **Ses:** silah ve adım sesleri RPC ile yayınlanır; 120 m içi 3D ses, dışı ayrı uzak katman.
+- **Takımlar:** Duo/Squad'da insanlar sırayla 1, 2… takım kimliği alır; botlar 100+ aralığında kalır.
+
+---
+
+## Yeniden kurulum ve build
+
+```bash
 npx unity-mcp-cli compile
 npx unity-mcp-cli exec 'PubgClone.EditorTools.PubgBootstrap.Run(); "ok"'
 ```
 
-## Model degistirme
+Menüden build:
 
-`VisualConfig` (`VisualConfig.Load()` → `Resources/VisualConfig.asset`, yoksa bos instance):
+- **PubgClone/Build Android** → `Builds/PubgClone.apk`
+- **PubgClone/Build Android Dev** → `Builds/PubgClone_dev.apk`
+- **PubgClone/Build Windows Client** → `Builds/Windows/PubgClone.exe`
 
-- `weaponAr47Model`, `weaponSmg9Model`, `weaponBolt98Model`, `weaponPistolModel`
-- `playerModel`, `botModel`, `lootBoxModel`, `containerModel`
+Gereksinim: `ProjectSettings.asset` içinde `cloudEnabled: 1`; `Assets/Resources/DefaultLit.mat` ve
+`DefaultTerrain.mat` player build'ine shader'ları taşır.
 
-Slot bos ise primitive placeholder kullanilir. Model koymak icin `Assets/Resources/VisualConfig.asset`
-olustur, alanlari doldur — kod degismez.
-
-## Kararlar
-
-- 4 silah: AR-47, SMG-9, BOLT-98, P92 (3 ana + tabanca)
-- Projectile balistik (mermi ucusu + dusus, segment raycast)
-- Kask + yelek L1-L3, bolge carpani (kafa 2.0x, uzuv 0.75x)
-- Solo / Duo / Squad(4), 20 kisi, eksik dolunca bot
-- Zone: 5 faz, 300/150/70/32/8 m, hasar 0.6 → 10 sn
-- Loot: 400+ nokta, deterministik (seed), server "alindi" seti tutar
-- Netcode: server-yetkili can/zirh, client-simule mermi, owner-yetkili hareket
-- Hasar RPC'si: gonderici sahipligi + takim kontrolu + silah sahipligi dogrulanir; bomba tavani 120
-- Iyilesme HealSeconds boyunca surer; sirt cantasi mermi tavanini 300 -> 500 cikarir
-- UAZ: surucu client simulasyonu, MatchDirector.Vehicle NetworkVariable'lari ile replike
-- Bot loot'u, olum sandigi ve silah takasi DropLootEverywhereRpc/LootTakenEverywhereRpc ile herkese yayinlanir
-- Zone geri sayimi lobi bitene kadar calismaz
+---
 
 ## Otomatik test
 
-`Assets/Scripts/Test/AutoTestDriver.cs` — 113 kontrol, tek kosuda ~75 sn.
-Editor menusu: **PubgClone/Auto Test** ya da:
+`Assets/Scripts/Test/AutoTestDriver.cs` — gerçek bir maçı oynar, tek koşuda ~75 s, 113 kontrol.
 
-```
+```bash
 npx unity-mcp-cli exec 'PubgClone.EditorTools.AutoTest.Run(); "started"'
 ```
 
-Sonuc: `Logs/autotest.txt` (PASS/FAIL satirlari + toplam). Test gercek maci oynar:
-hareket, kamera, envanter, balistik, zirh, zone, botlar, UI, mac sonu.
+Sonuç: `Logs/autotest.txt`.
 
-Kapsanan basliklar: A mac kurulumu (11) · B dunya (11) · C hareket (8) ·
-D kamera (5) · E envanter/loot (13) · F savas (8) · G zone (9) · H botlar (5) ·
-I UI (7) · J mac sonu (4).
+Kapsam: maç kurulumu, dünya determinizmi, hareket, kamera, envanter, loot güvenliği,
+hasar tavanı, savaş, zone, botlar, UI geçişleri, mobil ateş, revive kuralı, airdrop,
+araç, yüzme, animasyon durumları, maç sonu.
 
-## Cevrimici test (Relay + Lobby)
+Diğer testler:
 
-Iki proses gerekir:
+- **PlayBot** — menüden inip oynayan otopilot; `Logs/playbot.txt` (59 kontrol).
+- **OnlineProbe** — Relay + Lobby ile iki proses; `Logs/onlinetest.txt` (11 kontrol).
 
-```
-# 1) Host — editor (menude PubgClone/Auto Test degil, asagidaki exec)
+### Çevrimiçi test
+
+```bash
+# 1) Host — editör
 npx unity-mcp-cli exec 'UnityEngine.PlayerPrefs.SetInt(PubgClone.OnlineProbe.FlagKey,1); UnityEngine.PlayerPrefs.Save(); UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Scenes/Match.unity"); UnityEditor.EditorApplication.isPlaying = true; "host"'
 
-# 2) Istemci — ayri proses (Windows build)
-builds/Windows/PubgClone.exe -onlineclient <KOD> -batchmode -nographics -logFile client.log
+# 2) İstemci — Windows build
+Builds/Windows/PubgClone.exe -onlineclient <KOD> -batchmode -nographics -logFile client.log
 ```
 
-Kod `Logs/relay_code.txt` dosyasina yazilir. Sonuclar:
-host -> `Logs/onlinetest.txt`, istemci -> `Builds/Windows/Logs/onlinetest.txt`.
+Katılım kodu `Logs/relay_code.txt` dosyasına yazılır.
 
-Kapsam: anonim giris, Relay allocation + katilim kodu, Lobby kaydi ve oda listesinde
-gorunme, istemci baglantisi, iki insan + botlar, istemcide deterministik ada + loot,
-oyuncunun zeminde dogmasi.
+---
 
-Not: `ProjectSettings.asset` icinde `cloudEnabled: 1` olmali; `Assets/Resources/DefaultLit.mat`
-URP/Lit shader'ini oyuncu build'ine tasir (yoksa build'de `Shader.Find` null doner).
+## Model ve asset değiştirme
 
-## Ucus ve iniş
+Model dosyalarını `Assets/Art/` altına koyup **PubgClone/Wire Art** menüsünü çalıştır:
+materyaller URP/Lit'e çevrilir, hedef boyuta ölçeklenir, uzun ekseni +Z namlu olur,
+taban y = 0'a indirilir, `Muzzle` child'ı eklenir, collider/rigidbody'ler silinir,
+`Assets/Prefabs/Art/*.prefab` olarak kaydedilir ve `Assets/Resources/VisualConfig.asset`
+yuvaları doldurulur.
 
-`Assets/Scripts/Net/FlightController.cs` — sunucu ada uzerinden bir hat secer (80 m/s, 190 m),
-her istemci ayni (Start, End, Elapsed) degerlerinden ayni ucak konumunu hesaplar; ucus icin
-ayri transform paketi gitmez.
+`VisualConfig` yuvaları: 4 silah, `playerModel`, `botModel`, `lootBoxModel`,
+`containerModel`, loot eşya modelleri (`itemBandageModel`, `itemAmmoBoxModel`,
+`itemMedBagModel`, `itemBackpackModel`, `itemVestModel`, `itemHelmetModel`),
+çevre prop'ları (`tentModel`, `watchtowerModel`, `barrelModel`, `rockModel`,
+`bushModel`, `treeModel`, `treeModelB`, `treeModelC`), `planeModel`, `vehicleUazModel`,
+`parachuteModel`, `seaModel`. Yuva boşsa primitive placeholder kullanılır.
 
-`Assets/Scripts/Player/PlayerFlight.cs` — dort durum: 0 ucak, 1 serbest dusus, 2 parasut, 3 yer.
-Sahip (owner) kendi govdesini surer; sunucu sadece durumu yazar ve gecisleri dogrular
-(ucak -> serbest -> parasut -> yer, atlanamaz). Zipla butonu ucaktan atlatir, ancak ada
-uzerinde olmak sart. 85 m'de parasut otomatik acilir (6 m/s).
+Animasyon: `SoldierAnimator`, `LocomotionAnimator`, `MeshyAnimator` state adına göre klip oynatır.
+Yeni klip seti için ilgili controller'daki state adlarını eşleştir.
 
-## Minimap
-
-`Assets/Scripts/UI/MinimapPanel.cs` — sol ust 190x190; `SampleHeight` ile 96x96 doku bir kez
-uretilir, zone halkasi, POI isimleri, oyuncu oku (yaw) ve zone disi uyarisi + yon oku.
-
-## Ekran goruntuleri
-
-Hepsi `Builds/Windows/PubgClone.exe -autoshot <klasor>` ile oyunun kendisi tarafindan cekildi
-(`Assets/Scripts/Test/AutoShot.cs` — menuden inise kadar bir solo mac oynar, tam kare alir).
-
-| | |
-|---|---|
-| ![menu](docs/screenshots/01-menu.png) **1. Ana menu** — isim, mod, Oda Kur / Odaya Katil / Yerel Mac | ![plane](docs/screenshots/02-plane.png) **2. Ucak** — 190 m, ada altinda, ucus hatti 80 m/s |
-| ![freefall](docs/screenshots/03-freefall.png) **3. Serbest dusus** — 55 m/s terminal, Z/F tusuyla atlama | ![chute](docs/screenshots/04-chute.png) **4. Parasut** — 85 m'de otomatik, 6 m/s inis |
-| ![ground](docs/screenshots/05-ground.png) **5. Inis** — ada, yapilar, HUD | ![armed](docs/screenshots/06-armed.png) **6. Silahli HUD** — AR-47, KASK L2 / YELEK L2, 27/90 |
-| ![hud](docs/screenshots/07-hud.png) **7. Mac ortasi** — kalan oyuncu, zone sayaci, kill feed | ![lobby](docs/screenshots/08-lobby.png) **8. Lobi** — katilim kodu, oda bilgisi, oda listesi |
-| ![settings](docs/screenshots/09-settings.png) **9. Ayarlar** — hassasiyet, jiroskop, kamera, FPS panosu | ![credits](docs/screenshots/10-credits.png) **10. Krediler** — model ve ses kaynak listesi |
-| ![results](docs/screenshots/11-results.png) **11. Sonuc** — sira, KILL / SURE / KALAN / TOPLAM kartlari | ![scoreboard](docs/screenshots/12-scoreboard.png) **12. Skorboard** — oyuncu, kill, can, bot etiketi |
-| ![airdrop](docs/screenshots/13-airdrop.png) **13. Airdrop** — oyuncunun yanina inen kirmizi sandik | ![zone](docs/screenshots/14-zone.png) **14. Zone disi** — kirmizi vinyet + ZONE DISI uyarisi |
-
-## Modelleri ekleme
-
-Dosyalari su klasorlere at (glTFast 6.22 kurulu, `.glb` dogrudan import edilir):
-
-```
-Assets/Art/Weapons/ak47.glb
-Assets/Art/Weapons/mp5.glb
-Assets/Art/Weapons/fps_sniper.glb        (BOLT-98)
-Assets/Art/Weapons/beretta_m92.glb
-Assets/Art/Characters/tactical_soldier.glb
-Assets/Art/Props/supply_crate.glb
-Assets/Art/Props/container_lowpoly.glb
-Assets/Art/Props/c17_plane.glb
-```
-
-Ya da token ile: `set SKETCHFAB_TOKEN=... && python docs/asset-research/sketchfab_download.py`
-
-Sonra `Assets/Resources/VisualConfig.asset` icindeki 8 yuva doldurulur:
-`weaponAr47Model`, `weaponSmg9Model`, `weaponBolt98Model`, `weaponPistolModel`,
-`playerModel`, `botModel`, `lootBoxModel`, `containerModel`.
-Yuva bos kalirsa primitive placeholder kullanilir.
+---
 
 ## Ses
 
-`Assets/Resources/Audio/` — 25 CC0 kayit (Freesound), 44.1 kHz mono WAV. `GameAudio` once
-dosyaya bakar, dosya yoksa eski senteze duser. Yeni cagrilar: `PlayGunshot(pos, vol, weaponId)`,
-`PlayReload(pos, weaponId)`, `PlayFootstep(pos, vol, surface)`, `PlayHitmarker`,
-`PlayHeadshot`, `PlayKillConfirm`, `PlayParachute`, `PlayPickup`, `PlayLand`, `PlayBodyFall`,
-`SetPlaneVolume`. Kaynak listesi: `CREDITS.md`.
+`Assets/Resources/Audio/` — 25 CC0 kayıt (Freesound, 44.1 kHz mono WAV). `GameAudio` önce dosyaya bakar,
+yoksa kendi senteziyle üretir. Çağrılar: `PlayGunshot(pos, vol, weaponId)`, `PlayReload`,
+`PlayFootstep`, `PlayHitmarker`, `PlayHeadshot`, `PlayKillConfirm`, `PlayParachute`,
+`PlayPickup`, `PlayLand`, `PlayBodyFall`, `SetPlaneVolume`. Kaynak listesi: `CREDITS.md`.
 
-## Bilinen gorsel notlar
+---
 
-- Player build'de iki shader tugla: `Assets/Resources/DefaultLit.mat` (URP/Lit) ve
-  `DefaultTerrain.mat` (URP/Terrain/Lit). Resources'ta olmazlarsa `Shader.Find` null doner
-  ve ada magenta cikar. Terrain icin ayrica prosedurel `TerrainLayer` gerekir, yoksa beyaz olur.
-- Karakterde animasyon yok (`CharacterVisual` primitives); animasyonlu model icin Animator
-  katmani ayri is.
+## Ekran görüntüleri
 
-## Model import (Art/ -> Prefabs/Art -> VisualConfig)
+`docs/screenshots/` — oyunun kendi `-autoshot` turu (1600×900):
 
-`Assets/Art/` altina atilan ham Sketchfab dosyalari (GLB/FBX/OBJ) `PubgClone/Wire Art`
-menusu ile oyuna alinir (`Assets/Editor/ArtWiring.cs`):
+| | |
+|---|---|
+| ![menu](docs/screenshots/01-menu.png) 1. Ana menü | ![plane](docs/screenshots/02-plane.png) 2. Uçak |
+| ![freefall](docs/screenshots/03-freefall.png) 3. Serbest düşüş | ![chute](docs/screenshots/04-chute.png) 4. Paraşüt |
+| ![ground](docs/screenshots/05-ground.png) 5. İniş | ![armed](docs/screenshots/06-armed.png) 6. Silahlı HUD |
+| ![hud](docs/screenshots/07-hud.png) 7. Maç ortası | ![lobby](docs/screenshots/08-lobby.png) 8. Lobi |
+| ![settings](docs/screenshots/09-settings.png) 9. Ayarlar | ![credits](docs/screenshots/10-credits.png) 10. Krediler |
+| ![results](docs/screenshots/11-results.png) 11. Sonuç | ![scoreboard](docs/screenshots/12-scoreboard.png) 12. Skorboard |
+| ![airdrop](docs/screenshots/13-airdrop.png) 13. Airdrop | ![zone](docs/screenshots/14-zone.png) 14. Zone dışı |
 
-- materyalleri URP/Lit'e cevirir (kanal kopyalama dahil),
-- hedef boyuta olcekleme yapar, uzun ekseni +Z namlu yapar, tabani y=0'a indirir,
-- `Muzzle` child'i ekler, collider/rigidbody'leri siler,
-- `Assets/Prefabs/Art/*.prefab` olarak kaydeder,
-- `Assets/Resources/VisualConfig.asset` yuvalarini doldurur.
+Mobil kareler: `docs/screenshots/mobile/`.
 
-Su an bagli: AR47 (ak47-animated.fbx), Bolt98 (Kar98k 13 OBJ parcasi birlestirildi),
-P92 (arms@beretta.fbx), LootCrate (Open Lid.fbx), Soldier (soldier.glb, 23 klip +
-`Soldier.controller`, `SoldierAnimator` motor durumuna gore klip secer).
+---
 
-Kar98k ayri OBJ parcalari olarak geldi (`model_0..12.obj`); ArtWiring hepsini tek
-kok altinda birlestirir.
+## Bilinen notlar ve sınırlar
 
-## Ekran goruntuleri (guncel)
+- Karakter animasyonları klip bazlı (blend tree yok); rig'e göre üç ayrı sürücü var.
+- Bot yönlendirmesi NavMesh kullanmaz: düz hedef + sıkışma sayacı.
+- Hareket owner-authoritative (NetworkTransform), sunucu hız doğrulaması yok.
+- Yerçekimi/bomba ve mermi fiziği deterministik ama sunucu tarafı mermi doğrulaması yok
+  (istemci-simüle mermi modeli); hasar miktarı ve silah sahipliği sunucuda doğrulanır.
+- Prosedürel dokular CPU'da üretilir; maç başlangıcında bir kere maliyetlidir.
+- Lobi 30 s sayacı host `BAŞLA` ile atlanabilir.
 
-`docs/screenshots/` — oyunun kendi `-autoshot` turu (masaustu build, 1600x900, 14 kare):
-01-menu, 02-plane, 03-freefall, 04-chute, 05-ground, 06-armed, 07-hud, 08-lobby,
-09-settings, 10-credits, 11-results, 12-scoreboard, 13-airdrop, 14-zone.
+---
 
-`docs/screenshots/mobile/` — telefonda (Xiaomi 2201116TG, 2400x1080) alinan kareler:
-`menu.png` yeni PUBG tarzi ana menu (istatistik kartinda TOPLAM MAC 1 gorunuyor).
+## Lisans / kaynaklar
+
+Üçüncü taraf model ve ses kaynakları `CREDITS.md` içinde listelenmiştir.

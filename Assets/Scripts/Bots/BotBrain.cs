@@ -473,9 +473,6 @@ namespace PubgClone
             }
             _net.NotifyGunshot(eye + aim * 0.5f, aim, weaponId);
             _inv.ConsumeAmmoServerRpc();
-
-            GameAudio.Ensure();
-            if (GameAudio.Instance != null) GameAudio.Instance.PlayGunshot(eye, 0.7f, weaponId);
         }
     }
 }

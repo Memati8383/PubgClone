@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace PubgClone
 {
@@ -25,6 +26,8 @@ namespace PubgClone
 
         private float _distance = TppDistance;
         private float _fov = BaseFov;
+        private Quaternion _gyroPrev;
+        private bool _gyroHasPrev;
 
         public float YawDeg => Yaw;
         public float PitchDeg => Pitch;
@@ -63,6 +66,38 @@ namespace PubgClone
 
             Yaw += look.x;
             Pitch = Mathf.Clamp(Pitch - look.y, MinPitch, MaxPitch);
+
+            // Real gyro aim: AttitudeSensor delta feeds the same yaw/pitch the mouse and touch
+            // pad write to. Null on desktop and on devices without the sensor, so it is a no-op.
+            if (InputHub.GyroEnabled)
+            {
+                AttitudeSensor att = AttitudeSensor.current;
+                if (att != null)
+                {
+                    if (!att.enabled) InputSystem.EnableDevice(att);
+                    Quaternion cur = att.attitude.ReadValue();
+                    if (_gyroHasPrev)
+                    {
+                        Quaternion step = Quaternion.Inverse(_gyroPrev) * cur;
+                        Vector3 euler = step.eulerAngles;
+                        float dy = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.y), -10f, 10f);
+                        float dp = Mathf.Clamp(Mathf.DeltaAngle(0f, euler.x), -10f, 10f);
+                        Yaw += dy * 1.2f;
+                        Pitch = Mathf.Clamp(Pitch - dp * 1.2f, MinPitch, MaxPitch);
+                    }
+                    _gyroPrev = cur;
+                    _gyroHasPrev = true;
+                }
+                else
+                {
+                    _gyroHasPrev = false;
+                }
+            }
+            else
+            {
+                _gyroHasPrev = false;
+            }
+
             Yaw = Mathf.Repeat(Yaw + 180f, 360f) - 180f;
 
             if (InputHub.SwitchViewPressed && !IsAiming) ToggleView();

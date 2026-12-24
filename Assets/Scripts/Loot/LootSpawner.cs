@@ -147,8 +147,16 @@ namespace PubgClone
             // Gear: rarer tiers fall off hard.
             double tierRoll = rng.NextDouble();
             int tier = tierRoll < 0.62 ? 0 : tierRoll < 0.90 ? 1 : 2;
-            bool helmet = rng.NextDouble() < 0.5;
             amount = 1;
+
+            // Backpacks roll inside the same gear slice; without this the 50/51/52 items were
+            // defined but unreachable, so the 300 -> 500 ammo ceiling never moved.
+            if (rng.NextDouble() < 0.22)
+            {
+                return (ushort)(ItemIds.Backpack1 + tier);
+            }
+
+            bool helmet = rng.NextDouble() < 0.5;
             return helmet
                 ? (ushort)(ItemIds.Helmet1 + tier)
                 : (ushort)(ItemIds.Vest1 + tier);

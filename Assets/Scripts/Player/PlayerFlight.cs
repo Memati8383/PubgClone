@@ -86,7 +86,9 @@ namespace PubgClone
             var flight = FlightController.Instance;
             if (flight == null) return;
 
-            Vector3 pos = flight.RiderPosition((int)_net.OwnerClientId);
+            // NetId is unique per body; OwnerClientId is 0 for every bot, which stacked the
+            // whole bot roster on seat 0.
+            Vector3 pos = flight.RiderPosition(_net.NetId);
             SetPosition(pos, keepYaw: true);
 
             if (mine)
@@ -217,7 +219,7 @@ namespace PubgClone
                 }
                 else if (chute)
                 {
-                    wish = new Vector3(Mathf.Sin(Time.time * 0.7f + (int)_net.OwnerClientId), 0f, Mathf.Cos(Time.time * 0.9f + (int)_net.OwnerClientId));
+                    wish = new Vector3(Mathf.Sin(Time.time * 0.7f + _net.NetId), 0f, Mathf.Cos(Time.time * 0.9f + _net.NetId));
                 }
             }
 

@@ -101,8 +101,20 @@ namespace PubgClone
             else if (_phaseLeft <= 0f)
             {
                 int next = Phase.Value + 1;
-                if (next >= GameInfo.ZonePhaseCount) { PublishTime(); return; }
-                StartShrink(next);
+                if (next >= GameInfo.ZonePhaseCount)
+                {
+                    // Final circle: no more shrinking, but the zone keeps hurting. The old early
+                    // return here skipped TickZoneDamage forever and froze the last 5 m ring.
+                    _phaseLeft = 0f;
+                }
+                else
+                {
+                    StartShrink(next);
+                }
+            }
+            else if (_phaseLeft < 0f)
+            {
+                _phaseLeft = 0f;
             }
 
             PublishTime();

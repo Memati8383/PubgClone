@@ -284,6 +284,14 @@ namespace PubgClone
                 return;
             }
 
+            // While the lobby is open the room screen owns the display; the HUD only takes over
+            // once the plane starts. Settings always wins because the player opened it on purpose.
+            if (director.MatchLive.Value && director.LobbyPhase.Value)
+            {
+                if (_current != Screen.Lobby && _current != Screen.Settings) Show(Screen.Lobby);
+                return;
+            }
+
             if (director.MatchLive.Value && _current != Screen.Hud && _current != Screen.Settings)
             {
                 Show(Screen.Hud);

@@ -325,7 +325,7 @@ namespace PubgClone
             bool canStart = false;
             if (isHost)
             {
-                canStart = d != null && !d.MatchLive.Value;
+                canStart = d != null && d.LobbyPhase.Value;
             }
             SetHostState(isHost, canStart);
         }
@@ -481,14 +481,11 @@ namespace PubgClone
             MatchDirector d = MatchDirector.Instance;
             if (nb == null || d == null || nb.Manager == null) return;
             if (!nb.Manager.IsListening || !nb.Manager.IsHost) return;
-            if (d.MatchLive.Value) return;
+            if (!d.LobbyPhase.Value) return;
 
-            int humans = nb.Manager.ConnectedClientsIds.Count;
-            int bots = Mathf.Max(0, GameInfo.MaxPlayers - humans);
-            int seed = int.Parse(System.DateTime.UtcNow.ToString("HHmmss")) + UnityEngine.Random.Range(0, 9999);
-
-            d.BeginMatchServer(nb.SelectedMode, seed);
-            d.SpawnBotsServer(bots, nb.SelectedMode);
+            // The match is already built (world, loot, bots) on the host; this only closes the
+            // lobby countdown early so the plane launches immediately.
+            d.StartLobbyNowServer();
         }
 
         private void OnLeaveClicked()

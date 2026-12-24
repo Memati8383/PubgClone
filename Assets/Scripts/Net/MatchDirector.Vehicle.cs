@@ -79,11 +79,20 @@ namespace PubgClone
             }
         }
 
+        /// <summary>Only the client that owns the current driver body may move or exit the car.</summary>
+        private bool IsVehicleDriverSender(int index, RpcParams rpcParams)
+        {
+            if (VehicleIndex.Value != index) return false;
+            PlayerNet driver = Find(VehicleDriverNetId.Value);
+            if (driver == null || driver.IsBot.Value) return false;
+            return driver.OwnerClientId == rpcParams.Receive.SenderClientId;
+        }
+
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         public void VehicleExitServerRpc(int index, RpcParams rpcParams = default)
         {
             if (!IsServer) return;
-            if (VehicleIndex.Value != index) return;
+            if (!IsVehicleDriverSender(index, rpcParams)) return;
             VehicleIndex.Value = -1;
             VehicleDriverNetId.Value = 0;
         }
@@ -92,8 +101,7 @@ namespace PubgClone
         public void VehicleStateServerRpc(int index, Vector3 pos, float yaw, float fuel, RpcParams rpcParams = default)
         {
             if (!IsServer) return;
-            if (VehicleIndex.Value != index) return;
-            if (VehicleDriverNetId.Value == 0) return;
+            if (!IsVehicleDriverSender(index, rpcParams)) return;
             VehiclePos.Value = pos;
             VehicleYaw.Value = yaw;
             VehicleFuel.Value = Mathf.Clamp(fuel, 0f, 100f);

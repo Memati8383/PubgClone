@@ -14,6 +14,7 @@ namespace PubgClone
         public const float Gravity = -19f;
 
         private CharacterController _cc;
+        private PlayerNet _net;
         private float _verticalVelocity;
         private float _stepTimer;
         private float _lastGroundedTime = -10f;
@@ -33,6 +34,7 @@ namespace PubgClone
         private void Awake()
         {
             _cc = GetComponent<CharacterController>();
+            _net = GetComponent<PlayerNet>();
             _cc.height = 1.8f;
             _cc.radius = 0.32f;
             _cc.center = new Vector3(0f, 0.9f, 0f);
@@ -153,12 +155,20 @@ namespace PubgClone
                 if (_stepTimer <= 0f)
                 {
                     _stepTimer = IsSprinting ? 0.32f : 0.5f;
-                    GameAudio.Ensure();
-                    if (GameAudio.Instance != null)
+                    bool loud = !IsCrouching && !IsProne;
+                    float footVol = loud ? 0.5f : 0.16f;
+                    int surface = SurfaceUnder();
+
+                    // The owner hears its own step locally; every other peer gets it over the
+                    // PlayerNet footstep RPC. Bots run on the server, so their steps ride the RPC too.
+                    bool localOwner = _net == null || (_net.IsOwner && !_net.IsBot.Value);
+                    if (localOwner)
                     {
-                        bool loud = !IsCrouching && !IsProne;
-                        GameAudio.Instance.PlayFootstep(transform.position, loud ? 0.5f : 0.16f, SurfaceUnder());
+                        GameAudio.Ensure();
+                        if (GameAudio.Instance != null)
+                            GameAudio.Instance.PlayFootstep(transform.position, footVol, surface);
                     }
+                    if (_net != null) _net.NotifyFootstep(transform.position, footVol, surface);
                 }
             }
             else

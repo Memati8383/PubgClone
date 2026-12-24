@@ -187,17 +187,24 @@ namespace PubgClone
             // No friendly fire: a teammate is not a legal target in Duo/Squad.
             if (shooter != this && !shooter.IsEnemy(this)) return;
 
-            if (shooter.IsAlive && shooter.Inventory != null)
-            {
-                bool ownsWeapon = weaponId == ItemIds.None
-                    || weaponId == ItemIds.Grenade
-                    || weaponId == shooter.Inventory.Weapon0.Value
-                    || weaponId == shooter.Inventory.Weapon1.Value;
-                if (!ownsWeapon) return;
-            }
+            // Client only reports real bullets. Grenades and zone ticks are resolved on the
+            // server directly; weaponId None is not a legal client-side damage source.
+            if (weaponId == ItemIds.None || weaponId == ItemIds.Grenade) return;
+            var wdef = Items.Get(weaponId);
+            if (wdef == null || wdef.Kind != ItemKind.Weapon) return;
+            if (!shooter.IsAlive || shooter.Inventory == null) return;
+            if (weaponId != shooter.Inventory.Weapon0.Value && weaponId != shooter.Inventory.Weapon1.Value) return;
 
-            ApplyDamageServer(new DamageInfo(amount, instigatorId, zone, point, direction, weaponId));
+            // A shooter cannot land more hits than the weapon's fire rate allows.
+            if (Time.time - _lastRpcHitTime < 0.045f) return;
+            _lastRpcHitTime = Time.time;
+
+            // Trust the item table and the hit zone, never the float the client sent.
+            float expected = wdef.Damage * DamageRules.ZoneMultiplier(zone);
+            ApplyDamageServer(new DamageInfo(expected, instigatorId, zone, point, direction, weaponId));
         }
+
+        private float _lastRpcHitTime = -1f;
 
         public void ApplyDamageServer(in DamageInfo info)
         {
@@ -298,7 +305,12 @@ namespace PubgClone
             if (Inventory == null || Inventory.Grenades.Value <= 0) return;
             Inventory.Grenades.Value--;
             Vector3 dir = direction.sqrMagnitude > 0.0001f ? direction.normalized : transform.forward;
-            ThrowGrenadeRpc(origin, dir);
+
+            // The client only chooses the direction. The origin comes from the server's copy of
+            // the body, so a spoofed RPC cannot teleport a frag next to an enemy.
+            float eye = Motor != null ? Motor.EyeHeight : 1.6f;
+            Vector3 serverOrigin = transform.position + Vector3.up * eye + dir * 0.45f;
+            ThrowGrenadeRpc(serverOrigin, dir);
         }
 
         [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
@@ -353,6 +365,30 @@ namespace PubgClone
             else GunshotServerRpc(origin, dir, weaponId);
         }
 
+        /// <summary>Broadcasts a footstep so other clients hear it. Local audio stays in PlayerMotor.</summary>
+        public void NotifyFootstep(Vector3 pos, float volume, int surface)
+        {
+            if (NetworkManager.Singleton == null) return;
+            if (IsServer) FootstepRpc(pos, volume, surface);
+            else FootstepServerRpc(pos, volume, surface);
+        }
+
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        private void FootstepServerRpc(Vector3 pos, float volume, int surface)
+        {
+            if (!IsServer) return;
+            FootstepRpc(pos, volume, surface);
+        }
+
+        [Rpc(SendTo.Everyone, InvokePermission = RpcInvokePermission.Everyone)]
+        public void FootstepRpc(Vector3 pos, float volume, int surface)
+        {
+            MatchDirector director = MatchDirector.Instance;
+            if (director != null && director.LocalPlayer == this) return;   // owner already plays locally
+            GameAudio.Ensure();
+            if (GameAudio.Instance != null) GameAudio.Instance.PlayFootstep(pos, Mathf.Clamp(volume, 0f, 0.5f), surface);
+        }
+
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void GunshotServerRpc(Vector3 origin, Vector3 dir, ushort weaponId)
         {
@@ -370,9 +406,15 @@ namespace PubgClone
             else if (Camera.main != null) listenerPos = Camera.main.transform.position;
             else return;
 
-            if ((listenerPos - origin).sqrMagnitude <= 120f * 120f) return;
+            // The shooter's own process already played the shot in WeaponController. Everyone
+            // else needs both layers: real 3D gunfire inside 120 m and the dull far shot beyond.
+            if (local == this) return;
             GameAudio.Ensure();
-            if (GameAudio.Instance != null) GameAudio.Instance.PlayDistantGunshot(origin);
+            if (GameAudio.Instance == null) return;
+
+            float sqr = (listenerPos - origin).sqrMagnitude;
+            if (sqr <= 120f * 120f) GameAudio.Instance.PlayGunshot(origin, 0.9f, weaponId);
+            else GameAudio.Instance.PlayDistantGunshot(origin);
         }
 
         public bool IsEnemy(PlayerNet other)

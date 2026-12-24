@@ -18,6 +18,7 @@ namespace PubgClone
         private float _spread;
         private GameObject _visual;
         private ushort _visualWeapon;
+        private bool _visualFirstPerson;
         private Transform _muzzle;
         private Vector3 _baseScale = Vector3.one;
 
@@ -34,17 +35,28 @@ namespace PubgClone
 
         private Transform _hand;
 
-        /// <summary>Weapon glued to the right hand bone in third person; the muzzle still follows the aim.</summary>
+        /// <summary>Weapon glued to the right hand bone for every peer; local aim follows the camera.</summary>
         private void LateUpdate()
         {
-            if (!IsLocalPlayer() || _visual == null) return;
-            if (_cam != null && _cam.FirstPerson) return;
+            if (_visual == null || _player == null || !_player.IsSpawned) return;
+            bool local = IsLocalPlayer();
+            if (local && _cam != null && _cam.FirstPerson) return;
 
             if (_hand == null) _hand = FindHand();
-            if (_hand == null) return;
 
-            _visual.transform.position = _hand.position;
-            _visual.transform.rotation = _cam.AimRotation;
+            if (local && _cam != null)
+            {
+                if (_hand == null) return;
+                _visual.transform.position = _hand.position;
+                _visual.transform.rotation = _cam.AimRotation;
+                return;
+            }
+
+            // Remote body: hand bone when the rig has one, otherwise a chest-height fallback so
+            // the gun never floats at the feet.
+            Vector3 fallback = transform.position + Vector3.up * 1.20f + transform.forward * 0.28f;
+            _visual.transform.position = _hand != null ? _hand.position : fallback;
+            _visual.transform.rotation = transform.rotation;
         }
 
         private Transform FindHand()
@@ -64,7 +76,11 @@ namespace PubgClone
         private void Update()
         {
             TickFlashPool();
-            if (!IsLocalPlayer()) return;
+            if (!IsLocalPlayer())
+            {
+                TickRemoteVisual();
+                return;
+            }
             if (_player == null || !_player.IsAlive)
             {
                 if (_cam != null) _cam.AdsFovOverride = -1f;
@@ -120,8 +136,50 @@ namespace PubgClone
         private void RefreshVisual()
         {
             ushort id = _inv.ActiveWeaponId;
+            bool firstPerson = _cam != null && _cam.FirstPerson;
+            bool unchanged = id == _visualWeapon && firstPerson == _visualFirstPerson
+                && (id == ItemIds.None ? _visual == null : _visual != null);
+            if (unchanged) return;
+
+            if (id != _visualWeapon) _reloadTimer = 0f;   // switching weapons cancels an in-flight reload
+            _visualWeapon = id;
+            _visualFirstPerson = firstPerson;
+
+            if (_visual != null) Destroy(_visual);
+            _visual = null;
+            _muzzle = null;
+            if (id == ItemIds.None) return;
+
+            Transform hold = firstPerson && _cam.Cam != null ? _cam.Cam.transform : transform;
+            Vector3 localPos = firstPerson ? new Vector3(0.22f, -0.22f, 0.45f) : Vector3.zero;
+            _visual = PlaceholderArt.BuildWeaponVisual(id, hold, localPos, Quaternion.identity);
+            if (_visual != null)
+            {
+                // Prefab root scale carries the normalisation from ArtWiring — never overwrite it.
+                _baseScale = _visual.transform.localScale;
+                _visual.transform.localPosition = localPos;
+                _visual.transform.localRotation = firstPerson ? Quaternion.Euler(2f, -4f, 0f) : Quaternion.identity;
+                _visual.transform.localScale = _baseScale * (firstPerson ? 0.62f : 1f);
+                _muzzle = FindDeep(_visual.transform, "Muzzle") ?? _visual.transform;
+            }
+        }
+
+        /// <summary>Third-person weapon for bodies this client does not own (other players and bots).</summary>
+        private void TickRemoteVisual()
+        {
+            if (_inv == null || _player == null || !_player.IsSpawned) return;
+
+            if (!_player.IsAlive || _player.Deploy.Value != PlayerFlight.ModeGround)
+            {
+                if (_visual != null) Destroy(_visual);
+                _visual = null;
+                _muzzle = null;
+                _visualWeapon = ItemIds.None;
+                return;
+            }
+
+            ushort id = _inv.ActiveWeaponId;
             if (id == _visualWeapon) return;
-            _reloadTimer = 0f;   // switching weapons cancels an in-flight reload
             _visualWeapon = id;
 
             if (_visual != null) Destroy(_visual);
@@ -129,16 +187,13 @@ namespace PubgClone
             _muzzle = null;
             if (id == ItemIds.None) return;
 
-            Transform hold = _cam != null && _cam.FirstPerson ? _cam.Cam.transform : transform;
-            Vector3 localPos = _cam != null && _cam.FirstPerson ? new Vector3(0.22f, -0.22f, 0.45f) : Vector3.zero;
-            _visual = PlaceholderArt.BuildWeaponVisual(id, hold, localPos, Quaternion.identity);
+            _visual = PlaceholderArt.BuildWeaponVisual(id, transform, Vector3.zero, Quaternion.identity);
             if (_visual != null)
             {
-                // Prefab root scale carries the normalisation from ArtWiring — never overwrite it.
                 _baseScale = _visual.transform.localScale;
-                _visual.transform.localPosition = localPos;
-                _visual.transform.localRotation = _cam != null && _cam.FirstPerson ? Quaternion.Euler(2f, -4f, 0f) : Quaternion.identity;
-                _visual.transform.localScale = _baseScale * (_cam != null && _cam.FirstPerson ? 0.62f : 1f);
+                _visual.transform.localPosition = Vector3.zero;
+                _visual.transform.localRotation = Quaternion.identity;
+                _visual.transform.localScale = _baseScale;
                 _muzzle = FindDeep(_visual.transform, "Muzzle") ?? _visual.transform;
             }
         }

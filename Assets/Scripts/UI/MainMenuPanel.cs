@@ -507,18 +507,14 @@ namespace PubgClone
             PlayBot.Launch();
         }
 
-        private async void OnFindMatchClicked()
+        private void OnFindMatchClicked()
         {
             NetBootstrap nb = NetBootstrap.Instance;
             if (nb == null) { SetStatus("Ağ yok."); return; }
             if (nb.Busy) return;
             SyncName();
-            // Find Match opens a real online room (Relay + Lobby); the offline button below is local only.
-            bool ok = await nb.HostRelayAsync(Modes[_modeIndex], GameInfo.MaxPlayers);
-            if (!ok || Root == null) return;
-            MatchDirector d = MatchDirector.Instance;
-            bool live = d != null && d.MatchLive.Value;
-            if (!live) _ui.Show(GameUI.Screen.Lobby);
+            // Find Match opens the public room browser; hosting stays on ODA KUR.
+            _ui.Show(GameUI.Screen.Lobby);
         }
 
         private void OnLocalClicked()

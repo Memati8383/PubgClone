@@ -41,6 +41,14 @@ namespace PubgClone
             UIBuild.Stretch(root);
             var controls = root.gameObject.AddComponent<MobileControls>();
             controls.BuildWidgets(root);
+
+            // Desktop builds have no touch surface; keeping the joystick and the 12-button deck
+            // on screen only clutters the HUD. Editor keeps them visible so the test suite can
+            // still find and drive the widgets.
+            if (!Application.isMobilePlatform && !Application.isEditor)
+            {
+                root.gameObject.SetActive(false);
+            }
             return controls;
         }
 
@@ -409,7 +417,7 @@ namespace PubgClone
     /// <summary>Tap on a loot crate or a parked car in the world (ray from the tap point).</summary>
     public static class WorldTap
     {
-        private const float LootReach = 8f;
+        private const float LootReach = 2.4f;   // matches PlayerInteractor.Reach
 
         public static void Handle(Vector2 screenPos, Camera eventCamera)
         {
