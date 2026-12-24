@@ -946,6 +946,30 @@ namespace PubgClone
 
         // ---- P -------------------------------------------------------------------------
 
+        private static bool HasClip(Animator animator, string name)
+        {
+            // Clip assets carry their file name (Anim_idle), state names carry spaces.
+            string underscored = name.Replace(' ', '_');
+            var clips = animator.GetCurrentAnimatorClipInfo(0);
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i].clip == null) continue;
+                string clipName = clips[i].clip.name;
+                if (clipName == name || clipName.Contains(underscored)) return true;
+            }
+            return false;
+        }
+
+        private static string FirstClip(Animator animator)
+        {
+            var clips = animator.GetCurrentAnimatorClipInfo(0);
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i].clip != null) return clips[i].clip.name;
+            }
+            return "none";
+        }
+
         private IEnumerator TestAnimStates()
         {
             var lp = MatchDirector.Instance.LocalPlayer;
@@ -958,15 +982,19 @@ namespace PubgClone
             ushort w0 = inv.Weapon0.Value, w1 = inv.Weapon1.Value;
             inv.Weapon0.Value = ItemIds.None;
             inv.Weapon1.Value = ItemIds.None;
-            yield return new WaitForSeconds(0.3f);
+            yield return new WaitForSeconds(0.45f);
             var si = animator.GetCurrentAnimatorStateInfo(0);
-            Check("P2 silahsiz idle animasyonu", si.IsName("unarmed breathing idle"), "hash=" + si.shortNameHash);
+            Check("P2 silahsiz idle animasyonu",
+                si.IsName("Unarmed Locomotion") && HasClip(animator, "unarmed breathing idle"),
+                "state=" + si.shortNameHash + " clip=" + FirstClip(animator));
 
             inv.Weapon0.Value = w0;
             inv.Weapon1.Value = w1;
-            yield return new WaitForSeconds(0.3f);
+            yield return new WaitForSeconds(0.45f);
             var si2 = animator.GetCurrentAnimatorStateInfo(0);
-            Check("P3 silahli idle animasyonu", si2.IsName("idle") || si2.IsName("idle aiming"), "hash=" + si2.shortNameHash);
+            Check("P3 silahli idle animasyonu",
+                si2.IsName("Armed Locomotion") && HasClip(animator, "idle"),
+                "state=" + si2.shortNameHash + " clip=" + FirstClip(animator));
         }
 
         // ---- J -------------------------------------------------------------------------

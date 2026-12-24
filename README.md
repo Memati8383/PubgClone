@@ -24,6 +24,7 @@ botlar, airdrop, UAZ, paraşütlü iniş ve tamamen kodla inşa edilen Türkçe 
 - **Revive** — Duo/Squad'da 2.5 m içindeki düşmüş takım arkadaşını kaldırma.
 - **Arayüz** — Ana menü, lobi, HUD, skorboard, ayarlar, krediler, sonuç ekranı; tek canvas, kodla kurulur.
 - **Minimap** — 96² yükseklik dokusu, zoom, POI etiketleri, zone halkası, takım noktaları, uçuş rotası.
+- **Animasyon** — silahlı ve çömelme hareketleri 2D directional blend tree, silahsız hareket 1D hız blend'i; hız ve yön parametrelerinden sürülür.
 - **Ses** — 25 CC0 kayıt + runtime sentez fallback'i; 3D havuz, uzak silah katmanı, loop'lar.
 - **Test** — 113 otomatik uçtan uca kontrol, 11 online kontrol, 59 PlayBot kontrolü.
 
@@ -143,6 +144,7 @@ Assets/Scripts/
     ParachuteVisual.cs   Paraşüt açılma animasyonu
     CinematicIntro.cs    Lobi kapanış kamerası
     SoldierAnimator.cs / LocomotionAnimator.cs / MeshyAnimator.cs  Rig bazlı animasyon
+                                     (MeshyAnimator = CharacterCh15Blend parametre sürücüsü)
   Audio/
     GameAudio.cs         Havuzlu 3D ses, uzak silah katmanı, sentez fallback
 Assets/Editor/
@@ -282,7 +284,7 @@ Mobil kareler: `docs/screenshots/mobile/`.
 
 ## Bilinen notlar ve sınırlar
 
-- Karakter animasyonları klip bazlı (blend tree yok); rig'e göre üç ayrı sürücü var.
+- Karakter animasyonları rig'e göre üç ayrı sürücüde; Ch15 kontrolcüsü blend tree (Armed/Crouch 2D directional, Unarmed 1D hız), diğer iki rig klip bazlı.
 - Bot yönlendirmesi NavMesh kullanmaz: düz hedef + sıkışma sayacı.
 - Hareket owner-authoritative (NetworkTransform), sunucu hız doğrulaması yok.
 - Yerçekimi/bomba ve mermi fiziği deterministik ama sunucu tarafı mermi doğrulaması yok

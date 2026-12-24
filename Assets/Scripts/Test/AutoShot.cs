@@ -79,17 +79,25 @@ namespace PubgClone
             float t = 0f;
             while (t < 12f && (d == null || !d.MatchLive.Value)) { t += Time.deltaTime; yield return null; }
 
-            yield return new WaitForSeconds(2f);
+            // Lobby is open for 30 s before the plane exists; wait it out or 02-plane would be
+            // a screenshot of the lobby screen.
+            t = 0f;
+            while (t < 45f && d != null && d.LobbyPhase.Value) { t += Time.deltaTime; yield return null; }
+            yield return new WaitForSeconds(1.5f);
             Snap("02-plane");
 
-            // Uçak adanın üzerine gelene kadar bekle, sonra atla.
+            // Uçak adanın üzerine gelene kadar bekle, sonra atla. Jump only registers over land,
+            // so keep pressing until the deploy state actually flips.
             var flight = FlightController.Instance;
             t = 0f;
-            while (t < 20f && flight != null && flight.Progress < 0.40f) { t += Time.deltaTime; yield return null; }
-            InputHub.Press(4);
-
+            while (t < 30f && flight != null && flight.Progress < 0.40f) { t += Time.deltaTime; yield return null; }
             t = 0f;
-            while (t < 5f && d.LocalPlayer != null && d.LocalPlayer.Deploy.Value == PlayerFlight.ModePlane) { t += Time.deltaTime; yield return null; }
+            while (t < 8f && d.LocalPlayer != null && d.LocalPlayer.Deploy.Value == PlayerFlight.ModePlane)
+            {
+                InputHub.Press(4);
+                t += Time.deltaTime;
+                yield return null;
+            }
             yield return new WaitForSeconds(0.7f);
             Snap("03-freefall");
 

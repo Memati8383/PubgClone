@@ -63,6 +63,16 @@ namespace PubgClone
             else if (type == LogType.Error) _warnings++;
         }
 
+        private static bool HasAnimClip(Animator animator, string namePart)
+        {
+            var clips = animator.GetCurrentAnimatorClipInfo(0);
+            for (int i = 0; i < clips.Length; i++)
+            {
+                if (clips[i].clip != null && clips[i].clip.name.Contains(namePart)) return true;
+            }
+            return false;
+        }
+
         private void Step(string name, bool ok, string detail = "")
         {
             if (ok) _pass++; else _fail++;
@@ -375,6 +385,8 @@ namespace PubgClone
             {
                 Vector3 saved = _lp.transform.position;
                 _autoKeepAlive = false;
+                // Let the D8 bandage heal finish first, otherwise its +5 hp/s masks the zone tick.
+                yield return new WaitForSeconds(3.2f);
                 _lp.Health.Value = 100f;
                 _lp.Motor.Teleport(new Vector3(zone.Center.Value.x + 600f, 40f, zone.Center.Value.z), 0f);
                 yield return new WaitForSeconds(2.4f);
@@ -387,8 +399,9 @@ namespace PubgClone
 
                 int ph0 = zone.Phase.Value;
                 zone.Shrinking.Value = false;
-                zone.PhaseTimeLeft.Value = 0.05f;
-                yield return new WaitForSeconds(0.4f);
+                yield return null;
+                zone.ForcePhaseTimeServer(0.05f);
+                yield return new WaitForSeconds(0.6f);
                 Step("E2c Zone fazi ilerliyor", zone.Phase.Value > ph0, ph0 + "->" + zone.Phase.Value);
             }
 
@@ -440,12 +453,14 @@ namespace PubgClone
             {
                 ushort w0 = inv.Weapon0.Value, w1 = inv.Weapon1.Value;
                 inv.Weapon0.Value = ItemIds.None; inv.Weapon1.Value = ItemIds.None;
-                yield return new WaitForSeconds(0.3f);
-                Step("F2 Silahsiz animasyon", anim.GetCurrentAnimatorStateInfo(0).IsName("unarmed breathing idle"));
+                yield return new WaitForSeconds(0.45f);
+                Step("F2 Silahsiz animasyon",
+                    anim.GetCurrentAnimatorStateInfo(0).IsName("Unarmed Locomotion") && HasAnimClip(anim, "unarmed_breathing_idle"));
                 inv.Weapon0.Value = w0; inv.Weapon1.Value = w1;
-                yield return new WaitForSeconds(0.3f);
+                yield return new WaitForSeconds(0.45f);
                 var si = anim.GetCurrentAnimatorStateInfo(0);
-                Step("F3 Silahli animasyon", si.IsName("idle") || si.IsName("idle aiming"));
+                Step("F3 Silahli animasyon",
+                    si.IsName("Armed Locomotion") && HasAnimClip(anim, "Anim_idle"));
             }
             Step("F4 Mobil kontroller", FindAnyObjectByType<MobileControls>() != null);
             int btnN = FindObjectsByType<TouchButton>(FindObjectsInactive.Exclude, FindObjectsSortMode.None).Length;
@@ -459,6 +474,10 @@ namespace PubgClone
             var helper = MatchDirector.Instance.Players.Find(p => p != null && p.IsBot.Value && p.IsAlive);
             if (helper != null)
             {
+                Vector3 savedPos = _lp.transform.position;
+                // Move both bodies to the empty staging island so nearby bots cannot finish the
+                // downed player between the two test frames.
+                _lp.Motor.Teleport(new Vector3(0f, 4.35f, -430f), 0f);
                 int oldTeam = helper.TeamId.Value;
                 helper.TeamId.Value = _lp.TeamId.Value;
                 helper.Motor.Teleport(_lp.transform.position + new Vector3(1.2f, 0f, 0f), 0f);
@@ -470,6 +489,7 @@ namespace PubgClone
                 yield return new WaitForSeconds(0.2f);
                 Step("F8 Yardimciyla revive", !_lp.Down.Value && _lp.Health.Value > 20f, "down=" + _lp.Down.Value + " hp=" + _lp.Health.Value.ToString("0"));
                 helper.TeamId.Value = oldTeam;
+                _lp.Motor.Teleport(savedPos, 0f);
             }
             _lp.Down.Value = false; _lp.Health.Value = PlayerNet.MaxHealth;
             _autoKeepAlive = true;

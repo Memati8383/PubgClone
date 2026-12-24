@@ -102,24 +102,24 @@ namespace PubgClone
                 yield return new WaitForSeconds(0.2f);
             }
 
-            yield return State("idle", "idle", 0f, false, false, false);
-            yield return State("run", "run forward", 1f, false, false, false);
-            yield return State("sprint", "sprint forward", 1f, false, true, false);
-            yield return State("ads_idle", "idle aiming", 0f, true, false, false);
-            yield return State("crouch_idle", "idle crouching", 0f, false, false, true);
-            yield return State("crouch_walk", "walk crouching forward", 1f, false, false, true);
+            yield return State("idle", "Armed Locomotion", 0f, false, false, false);
+            yield return State("run", "Armed Locomotion", 1f, false, false, false);
+            yield return State("sprint", "Armed Locomotion", 1f, false, true, false);
+            yield return State("ads_idle", "Armed Locomotion", 0f, true, false, false);
+            yield return State("crouch_idle", "Crouch Locomotion", 0f, false, false, true);
+            yield return State("crouch_walk", "Crouch Locomotion", 1f, false, false, true);
 
             InputHub.SetStick(Vector2.zero); InputHub.SetHeld(1, false); InputHub.SetHeld(2, false); InputHub.SetHeld(3, false);
             yield return new WaitForSeconds(0.25f);
             InputHub.Press(8);                     // prone on
             yield return new WaitForSeconds(0.25f);
-            yield return State("prone_idle", "idle crouching", 0f, false, false, false);
-            yield return State("prone_walk", "walk crouching forward", 1f, false, false, false);
+            yield return State("prone_idle", "Crouch Locomotion", 0f, false, false, false);
+            yield return State("prone_walk", "Crouch Locomotion", 1f, false, false, false);
             InputHub.SetStick(Vector2.zero);
             yield return new WaitForSeconds(0.2f);
             InputHub.Press(8);                     // prone off
             yield return new WaitForSeconds(0.4f);
-            yield return State("idle_again", "idle", 0f, false, false, false);
+            yield return State("idle_again", "Armed Locomotion", 0f, false, false, false);
 
             // Facing check: strafe/backward should rotate the body toward travel.
             InputHub.SetStick(new Vector2(0f, -1f));
@@ -136,7 +136,7 @@ namespace PubgClone
             yield return new WaitForSeconds(0.2f);
             _net.ApplyDamageServer(new DamageInfo(9999f, 999999, HitZone.Torso, _net.transform.position, Vector3.forward, ItemIds.Bolt98));
             yield return new WaitForSeconds(1.5f);
-            Record("death", "death from front");
+            Record("death", "Death");
             yield return new WaitForSeconds(0.5f);
 
             Finish();

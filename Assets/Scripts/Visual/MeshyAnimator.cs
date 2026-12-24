@@ -3,83 +3,62 @@ using UnityEngine;
 namespace PubgClone
 {
     /// <summary>
-    /// Meshy soldier driven by the Mixamo pack clips retargeted through the humanoid avatar.
-    /// State names match the Animator states ArtWiring builds on MeshyCharacter.controller.
+    /// Meshy soldier driven by the blend-tree controller (CharacterCh15Blend). Every frame it
+    /// writes the locomotion parameters; the Animator blends idle / walk / run / sprint by speed
+    /// and direction, and switches stance, jump and death states through its own transitions.
     /// </summary>
     public class MeshyAnimator : MonoBehaviour
     {
         private Animator _anim;
         private PlayerMotor _motor;
         private PlayerNet _net;
-        private string _current;
-        private bool _dead;
-        private float _deadAt;
+        private CharacterController _cc;
+        private bool _blendParams;
 
         private void Awake()
         {
             _anim = GetComponentInChildren<Animator>();
             _motor = GetComponentInParent<PlayerMotor>();
             _net = GetComponentInParent<PlayerNet>();
+            _cc = GetComponentInParent<CharacterController>();
+
+            // Older controller assets have no parameters; stay quiet instead of logging every frame.
+            if (_anim != null && _anim.parameters != null)
+            {
+                for (int i = 0; i < _anim.parameters.Length; i++)
+                {
+                    if (_anim.parameters[i].name == "MoveZ") { _blendParams = true; break; }
+                }
+            }
         }
 
         private void Update()
         {
-            if (_anim == null || _motor == null) return;
+            if (_anim == null || _motor == null || !_blendParams) return;
 
-            if (_net != null && !_net.IsAlive)
-            {
-                if (!_dead)
-                {
-                    _dead = true;
-                    _deadAt = Time.time;
-                    _current = "death from front";
-                    _anim.speed = 1f;
-                    _anim.Play(_current, 0, 0f);
-                }
-                else if (_anim.speed > 0f)
-                {
-                    float len = _anim.GetCurrentAnimatorStateInfo(0).length;
-                    if (len > 0.01f && Time.time - _deadAt >= len) _anim.speed = 0f;   // hold the final frame
-                }
-                return;
-            }
-            _dead = false;
-
-            string want = Pick();
-            if (want == _current)
-            {
-                // Clips ship with wrapMode Default (hold last frame). Restart the loop by hand
-                // so a long idle/walk never freezes on its final pose.
-                var si = _anim.GetCurrentAnimatorStateInfo(0);
-                if (si.normalizedTime >= 1f && !_anim.IsInTransition(0))
-                    _anim.Play(_current, 0, 0f);
-                return;
-            }
-            _current = want;
-            _anim.speed = 1f;
-            _anim.Play(want, 0, 0f);
-        }
-
-        private string Pick()
-        {
-            // Havada yer adimi klipi oynamaz: ziplama dongusu.
-            if (_net != null && _net.Deploy.Value != PlayerFlight.ModeGround) return "jump loop";
-
+            bool dead = _net != null && !_net.IsAlive;
+            bool airborne = _net != null && _net.Deploy.Value != PlayerFlight.ModeGround;
             bool armed = _net != null && _net.Inventory != null && _net.Inventory.ActiveWeaponId != ItemIds.None;
-            if (!armed)
-            {
-                // Empty hands: relaxed idle/walk/run set from the Breathing Idle / Walking / Running clips.
-                if (_motor.IsSprinting && _motor.IsMoving) return "unarmed running";
-                if (_motor.IsMoving) return _motor.IsCrouching || _motor.IsProne ? "unarmed walking" : "unarmed walking";
-                if (_motor.IsCrouching || _motor.IsProne) return "idle crouching";
-                return "unarmed breathing idle";
-            }
+            bool crouching = _motor.IsCrouching || _motor.IsProne;
 
-            if (_motor.IsProne) return _motor.IsMoving ? "walk crouching forward" : "idle crouching";
-            if (_motor.IsCrouching) return _motor.IsMoving ? "walk crouching forward" : "idle crouching";
-            if (_motor.IsSprinting) return "sprint forward";
-            if (_motor.IsMoving) return _motor.IsAds ? "walk forward" : "run forward";
-            return _motor.IsAds ? "idle aiming" : "idle";
+            // Local velocity in the body frame: forward = +Z, right = +X. Normalising by walk
+            // speed makes 1.0 the run ring and 1.6 the sprint ring of the 2D blend tree.
+            Vector3 velocity = _cc != null ? _cc.velocity : Vector3.zero;
+            Vector3 local = transform.InverseTransformDirection(velocity);
+            local.y = 0f;
+
+            float speed = Mathf.Clamp01(local.magnitude / PlayerMotor.WalkSpeed);
+            float moveX = Mathf.Clamp(local.x / PlayerMotor.WalkSpeed, -1.8f, 1.8f);
+            float moveZ = Mathf.Clamp(local.z / PlayerMotor.WalkSpeed, -1.8f, 1.8f);
+            if (speed < 0.04f) { moveX = 0f; moveZ = 0f; speed = 0f; }
+
+            _anim.SetFloat("MoveX", moveX);
+            _anim.SetFloat("MoveZ", moveZ);
+            _anim.SetFloat("Speed", speed);
+            _anim.SetBool("Armed", armed);
+            _anim.SetBool("Crouching", crouching);
+            _anim.SetBool("Airborne", airborne);
+            _anim.SetBool("Dead", dead);
         }
     }
 }
